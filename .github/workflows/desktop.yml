@@ -3,6 +3,7 @@ name: Desktop builds
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -66,8 +67,10 @@ jobs:
           cache-dependency-path: Vendor/YankNote/package-lock.json
       - run: npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
       - run: npm test
-      - run: npm run package:win -- --smoke
-      - run: npm run package:win:installer -- --skip-editor-build
+      - name: Build and smoke-test the Windows client
+        run: npm run package:win -- --smoke
+      - name: Package the portable ZIP and NSIS installer
+        run: npm run package:win:installer -- --skip-editor-build
       - uses: actions/upload-artifact@v7
         with:
           name: MdAI-Windows-x64

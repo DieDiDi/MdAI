@@ -54,7 +54,7 @@ const { path7za } = requireEditor('7zip-bin');
 if (process.platform !== 'win32' && path.isAbsolute(path7za)) fs.chmodSync(path7za, 0o755);
 const work = fs.mkdtempSync(path.join(build, '.windows-'));
 try {
-  const unpacked = path.join(work, 'unpacked');
+  const unpacked = path.join(work, 'MdAI');
   run(path7za, ['x', '-y', `-o${unpacked}`, runtimeZip], work);
   const candidates = [unpacked, ...fs.readdirSync(unpacked, { withFileTypes: true })
     .filter(entry => entry.isDirectory()).map(entry => path.join(unpacked, entry.name))];
@@ -74,13 +74,22 @@ try {
     const destination = path.join(build, 'MdAI-win-x64');
     const zip = path.join(build, `MdAI-Windows-x64-${version}.zip`);
     const temporaryZip = path.join(work, 'portable.zip');
-    const folder = path.join(work, 'MdAI');
-    fs.renameSync(image, folder);
-    run(path7za, ['a', '-tzip', '-mx=5', temporaryZip, 'MdAI'], work);
-    fs.rmSync(zip, { force: true });
+    // Windows can refuse to rename a directory while one of its files is open.
+    // Extract flat runtimes under the ZIP's final directory name from the start.
+    let archiveRoot = work;
+    if (image !== unpacked) {
+      archiveRoot = path.join(work, 'portable');
+      fs.cpSync(image, path.join(archiveRoot, 'MdAI'), { recursive: true });
+    }
+    run(path7za, ['a', '-tzip', '-mx=5', temporaryZip, 'MdAI'], archiveRoot);
     fs.renameSync(temporaryZip, zip);
-    fs.rmSync(destination, { recursive: true, force: true });
-    fs.renameSync(folder, destination);
+    fs.rmSync(destination, { recursive: true, force: true, maxRetries: 5 });
+    try {
+      fs.cpSync(image, destination, { recursive: true });
+    } catch (error) {
+      fs.rmSync(destination, { recursive: true, force: true, maxRetries: 5 });
+      throw error;
+    }
     console.log(zip);
     if (installer) {
       run(process.execPath, [requireEditor.resolve('electron-builder/out/cli/cli.js'), '--win', 'nsis', '--x64',
@@ -88,7 +97,7 @@ try {
     }
   }
 } finally {
-  fs.rmSync(work, { recursive: true, force: true });
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }
 
 function renameExecutable(directory) {
