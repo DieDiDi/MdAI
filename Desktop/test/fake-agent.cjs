@@ -1,4 +1,7 @@
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { writeFile } = require('node:fs/promises');
+const { join } = require('node:path');
 const { createInterface } = require('node:readline');
 
 const args = process.argv.slice(2);
@@ -47,6 +50,9 @@ if (args.join(' ') === 'login status') {
         edits: [{ start: 0, end: text.length, expected: text, text: '# Agent 修改成功' }],
       });
       assert.equal(result.changes.length, 1);
+      const descendant = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 90_000)'], { stdio: 'ignore', windowsHide: true });
+      assert.ok(descendant.pid);
+      await writeFile(join(process.env.MDAI_SMOKE_DIRECTORY, 'agent-descendant.txt'), String(descendant.pid));
       send({ method: 'session/update', params: {
         sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '测试 Agent 已修改当前笔记。' } },
       } });

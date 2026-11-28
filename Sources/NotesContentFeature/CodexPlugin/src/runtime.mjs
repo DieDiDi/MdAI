@@ -148,11 +148,11 @@ const spawner = {
             if (windows) {
               if (done) return
               // While the adapter is still alive, kill its descendants along with it.
-              const taskkill = run(systemExecutable('taskkill'), ['/PID', String(child.pid), '/T', '/F'], {
+              await run(systemExecutable('taskkill'), ['/PID', String(child.pid), '/T', '/F'], {
                 timeout: 3_000, windowsHide: true,
               }).catch(() => { if (!done) child.kill('SIGKILL') })
               child.stdin.end()
-              await Promise.all([taskkill, exited])
+              await exited
               return
             }
             child.stdin.end()

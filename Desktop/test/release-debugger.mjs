@@ -93,6 +93,12 @@ export async function testRelease(executable, directory, env) {
     try { await shell('window.close()'); } catch { /* Closing the window may disconnect DevTools first. */ }
     const closed = await Promise.race([exited.then(() => true), delay(8000, false, { ref: false })]);
     if (!closed || application.exitCode !== 0) throw new Error('The installed app did not shut down cleanly.');
+    const descendantPid = Number(await readFile(join(directory, 'agent-descendant.txt'), 'utf8'));
+    if (!Number.isSafeInteger(descendantPid) || descendantPid <= 0) throw new Error('The Agent fixture did not start its test child.');
+    await waitFor('the Agent process tree to exit', () => {
+      try { process.kill(descendantPid, 0); return false; }
+      catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+    });
   } finally {
     for (const client of clients) client.close();
     if (application.pid && application.exitCode === null && application.signalCode === null) {
