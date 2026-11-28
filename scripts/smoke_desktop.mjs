@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { root, stageDesktop } from './stage_desktop.mjs';
 import { testRelease } from '../Desktop/test/release-debugger.mjs';
 
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mdai-desktop-test-'));
+// Windows can return an 8.3 alias for TEMP. Use its long path in both processes.
+const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mdai-desktop-test-')));
 try {
   let executable = process.argv[2];
   const release = process.argv.includes('--release');
