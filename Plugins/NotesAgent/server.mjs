@@ -367,6 +367,14 @@ export async function startNotesAgent({
             const body = await readBody(request);
             return sendJSON(response, await runtime.catalog(requireBackend(body.backend)));
           }
+          case '/api/agent/install-bridge': {
+            const body = await readBody(request);
+            if (body.backend !== 'codex' || Object.keys(body).length !== 1) {
+              throw new RequestError(400, '只能安装笔记 Agent 指定的 Codex ACP 桥接。');
+            }
+            await runtime.installBridge('codex');
+            return sendJSON(response, null);
+          }
           case '/api/agent/action': return sendJSON(response, await agentAction(await readBody(request)));
           case '/api/storage': {
             await updateProfile(await readBody(request));

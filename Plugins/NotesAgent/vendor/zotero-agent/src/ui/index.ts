@@ -212,9 +212,13 @@ class Panel {
     const host = this.host;
     const screen =
       v === "history" ? historyView(host, { current: () => this.chat.saved?.id ?? null, back, resume: (s) => void this.openSaved(s), deleted: (id) => { if (this.chat.saved?.id === id) void this.newChat(); }, renamed: (s) => this.chat.adoptRename(s.id, s.title) })
-      : v === "welcome" ? welcomeView(host, this.health, { done: () => void this.finishWelcome(), recheck: () => void this.health.refresh(), changed: () => this.onSettings(), openSettings: () => this.show("settings") })
-      : v === "status" ? statusView(host, { back, initial: this.health.checks, openSettings: () => this.show("settings"), changed: (c) => this.health.set(c) })
+      : v === "welcome" ? welcomeView(host, this.health, { done: () => void this.finishWelcome(), recheck: () => void this.recheckSetup(), changed: () => this.onSettings(), openSettings: () => this.show("settings") })
+      : v === "status" ? statusView(host, { back, initial: this.health.checks, openSettings: () => this.show("settings"), changed: (c) => {
+        this.health.set(c);
+        void this.health.refreshStatuses().then(() => this.reloadReadyCatalog());
+      } })
       : settingsView(host, { back, statuses: () => this.health.statuses, refreshStatuses: () => void this.health.refreshStatuses().then(() => this.activeView?.render?.()), changed: () => this.onSettings(), look: this.look,
+        setupCheck: () => this.health.first(), recheckSetup: () => void this.recheckSetup(),
         createSkill: () => void this.newChat().then(() => { this.composer.setText("/create-skill "); this.composer.focus(); }) });
     this.activeView = screen;
     this.viewEl.append(screen.el);
@@ -298,6 +302,17 @@ class Panel {
 
   // ───────────────────────────── health and settings ─────────────────────────────
 
+  private async recheckSetup(): Promise<void> {
+    if (this.health.busy) await this.health.refresh();
+    await this.health.refresh();
+    this.reloadReadyCatalog();
+    if (this.view === "settings") this.activeView?.render?.();
+  }
+
+  private reloadReadyCatalog(): void {
+    if (this.health.backend()?.available) void this.loadCatalog(false);
+  }
+
   /** The doctor or the backend list changed: the dot, the label, the empty state and whether Send works. */
   private onHealth(): void {
     const s = this.host.getSettings();
@@ -365,7 +380,7 @@ class Panel {
       backend: sess?.backend ?? b,
       agents: BACKENDS.map((id) => {
         const st = this.health.statuses?.find((x) => x.id === id);
-        return { id, label: BACKEND_LABEL[id], available: st?.available, reason: st?.reason };
+        return { id, label: BACKEND_LABEL[id], available: st?.available, reason: st?.reason, canConfigure: Boolean(st?.code) };
       }),
       defaultEffort: this.catalogs.get(sess?.backend ?? b)?.effort,
       models: sess?.models() ?? cat?.models ?? [], model: sess ? sess.currentModel() : saved("model"), defaultModel,
@@ -428,7 +443,7 @@ class Panel {
   private paintEmpty(): void {
     const s = this.host.getSettings();
     const first = this.health.first();
-    const handlers = { recheck: () => void this.health.refresh(), openStatus: () => this.show("status"), openSettings: () => this.show("settings") };
+    const handlers = { recheck: () => void this.recheckSetup(), openStatus: () => this.show("status"), openSettings: () => this.show("settings") };
     const card = () => (first ? setupCard(first, Math.max(0, this.health.failing.length - 1), handlers) : null);
     // A repaint (health, settings) keeps a keyboard user on the pinned row they were on.
     const slot = (this.root.activeElement as HTMLElement | null)?.closest?.(".pin")?.getAttribute("data-slot");

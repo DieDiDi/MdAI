@@ -302,9 +302,9 @@ export class AcpAgentSession implements AgentSession {
    * Handshake, then session/new (or session/load), then the explicit model and mode. The caller owns
    * `client`: on a rejection it is closed here.
    */
-  static async open(client: AcpClient, spec: BackendSpec, opts: StartOpts): Promise<AcpAgentSession> {
+  static async open(client: AcpClient, spec: BackendSpec, opts: StartOpts, initialized?: InitializeResult): Promise<AcpAgentSession> {
     try {
-      const init = await client.initialize();
+      const init = initialized ?? await client.initialize();
       const editor = asObj(init.agentCapabilities?.mcpCapabilities)?.http === true ? opts.editorMcp : undefined;
       const mcpServers = editor ? [editor] : [];
       // A probe (catalog) must not litter the user's own session list: Claude's SDK takes persistSession: false. A locked

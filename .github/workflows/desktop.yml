@@ -70,7 +70,7 @@ jobs:
       - run: npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
       - run: npm ci --prefix Plugins/NotesAgent
       - run: npm test
-      - run: node --test Plugins/NotesAgent/test/windows-runtime.test.mjs
+      - run: node --test Plugins/NotesAgent/test/windows-runtime.test.mjs Plugins/NotesAgent/test/codex-bridge.test.mjs
       - run: node --test Sources/NotesContentFeature/CodexPlugin/test/agent-backends.test.mjs Sources/NotesContentFeature/CodexPlugin/test/panel-settings-store.test.mjs
       - name: Package the portable ZIP and NSIS installer
         run: npm run package:win:installer
@@ -96,6 +96,17 @@ jobs:
             }
           }
           node scripts/smoke_desktop.mjs (Join-Path $destination 'MdAI.exe') --release
+      - name: Install Codex ACP from the portable app and load models
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:RUNNER_TEMP 'mdai-portable-acp'
+          $archive = (Get-Item build/MdAI-Windows-x64-*.zip).FullName
+          Expand-Archive -LiteralPath $archive -DestinationPath $portable
+          $cli = Join-Path $env:RUNNER_TEMP 'mdai-codex-cli'
+          npm.cmd install --prefix $cli --ignore-scripts --no-save --no-audit --no-fund '@openai/codex@0.172.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the pinned Codex CLI.' }
+          $env:MDAI_TEST_CODEX_BIN = Join-Path $cli 'node_modules/.bin'
+          node scripts/smoke_desktop.mjs (Join-Path $portable 'MdAI/MdAI.exe') --release --codex-bridge
       - uses: actions/upload-artifact@v7
         with:
           name: MdAI-Windows-x64

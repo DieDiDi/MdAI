@@ -4,7 +4,7 @@ import type {
 import { mountPanel } from "../vendor/zotero-agent/src/ui/index.ts";
 import { withDefaults } from "../vendor/zotero-agent/src/zotero/defaults.ts";
 import { readCustomAgent } from "../vendor/zotero-agent/src/custom-agent.ts";
-import { agentRuntime, api } from "./agent-client.ts";
+import { agentRuntime, api, installCodexBridge } from "./agent-client.ts";
 import { createSources } from "./sources.ts";
 import { createStorage } from "./storage.ts";
 
@@ -104,6 +104,8 @@ async function start() {
   const getSettings = () => settings;
   const sources = createSources(getSettings);
   const savedNotes = new Map<string, string>();
+  let bridgeInstall: ReturnType<typeof installCodexBridge> | null = null;
+  let bridgeInstallError = "";
   const host: PanelHost = {
     runtime: agentRuntime,
     skills,
@@ -158,10 +160,32 @@ async function start() {
     renameSession: storage.renameSession,
     clearHistory: storage.clearHistory,
     async doctor() {
-      const chosen = (await agentRuntime.detect()).find((agent) => agent.id === settings.backend);
+      const backend = settings.backend;
+      const chosen = (await agentRuntime.detect()).find((agent) => agent.id === backend);
+      const bridge = chosen?.bridge;
+      const packageSpec = bridge && `${bridge.packageName}@${bridge.version}`;
+      const detail = [chosen?.reason,
+        packageSpec && !chosen?.reason?.includes(packageSpec) ? `所需桥接：${packageSpec}` : undefined,
+        bridge?.canInstall && !chosen?.reason?.includes(bridge.directory) ? `安装位置：${bridge.directory}` : undefined,
+        bridge?.canInstall ? bridgeInstallError : undefined,
+      ].filter(Boolean).join("\n");
       return [{
         id: "backend", ok: chosen?.available ?? false, label: chosen?.label ?? "Agent",
-        detail: chosen?.reason,
+        backend, code: chosen?.code, detail: detail || undefined,
+        fix: backend === "codex" && bridge?.canInstall && packageSpec ? {
+          label: "安装到插件私有目录", action: "install-bridge", busy: bridgeInstall !== null,
+          async *run() {
+            yield `正在安装 ${packageSpec}…`;
+            if (!bridgeInstall) {
+              bridgeInstallError = "";
+              bridgeInstall = installCodexBridge().catch((error) => {
+                bridgeInstallError = describeError(error);
+                throw error;
+              }).finally(() => { bridgeInstall = null; });
+            }
+            await bridgeInstall;
+          },
+        } : undefined,
       }];
     },
     async prepareSession() {

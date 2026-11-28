@@ -66,7 +66,9 @@ async function connect(url) {
   };
 }
 
-export async function testRelease(executable, directory, env) {
+export async function testRelease(executable, directory, env, {
+  exercise = workspace.exerciseWorkspace, checkAgentFixture = true,
+} = {}) {
   const profile = join(directory, 'profile');
   const application = spawn(executable, [`--user-data-dir=${profile}`, '--remote-debugging-port=0'], { env, stdio: 'inherit' });
   const clients = [];
@@ -107,16 +109,18 @@ export async function testRelease(executable, directory, env) {
     }
     await stillRunning(waitFor('the app toolbar', () => shell('!!(window.workspace && document.querySelector("#plugin-rail"))')));
     const sendInput = params => clients[1].send('Input.dispatchMouseEvent', params);
-    await stillRunning(workspace.exerciseWorkspace({ directory, shell, editor, pluginPage, sendInput }));
+    await stillRunning(exercise({ directory, shell, editor, pluginPage, sendInput }));
     try { await shell('window.close()'); } catch { /* Closing the window may disconnect DevTools first. */ }
     const closed = await Promise.race([exited.then(() => true), delay(8000, false, { ref: false })]);
-    if (!closed || application.exitCode !== 0) throw new Error('The installed app did not shut down cleanly.');
-    const descendantPid = Number(await readFile(join(directory, 'agent-descendant.txt'), 'utf8'));
-    if (!Number.isSafeInteger(descendantPid) || descendantPid <= 0) throw new Error('The Agent fixture did not start its test child.');
-    await waitFor('the Agent process tree to exit', () => {
-      try { process.kill(descendantPid, 0); return false; }
-      catch (error) { if (error.code === 'ESRCH') return true; throw error; }
-    });
+    if (!closed || application.exitCode !== 0) throw new Error('The packaged app did not shut down cleanly.');
+    if (checkAgentFixture) {
+      const descendantPid = Number(await readFile(join(directory, 'agent-descendant.txt'), 'utf8'));
+      if (!Number.isSafeInteger(descendantPid) || descendantPid <= 0) throw new Error('The Agent fixture did not start its test child.');
+      await waitFor('the Agent process tree to exit', () => {
+        try { process.kill(descendantPid, 0); return false; }
+        catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+      });
+    }
   } finally {
     for (const client of clients) client.close();
     if (application.pid && application.exitCode === null && application.signalCode === null) {

@@ -36,7 +36,9 @@ export const problem = (id: DoctorCheck["id"]): { title: string; help: string } 
 export function fixButton(check: DoctorCheck, cls: string, log: HTMLElement, after: () => void): HTMLButtonElement | null {
   const fix = check.fix;
   if (!fix) return null;
-  const btn = h(`button.btn.btn--sm${cls}`, { type: "button" }, fix.label) as HTMLButtonElement;
+  const btn = h(`button.btn.btn--sm${cls}`, {
+    type: "button", disabled: fix.busy ? true : null, ...(fix.action ? { "data-action": fix.action } : {}),
+  }, fix.busy ? t("common.working") : fix.label) as HTMLButtonElement;
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     btn.textContent = t("common.working");
@@ -55,21 +57,21 @@ export function fixButton(check: DoctorCheck, cls: string, log: HTMLElement, aft
 }
 
 /** A card for the check that blocks the most (the empty state shows one; the rest are in Status). */
-export function setupCard(check: DoctorCheck, more: number, handlers: { recheck(): void; openStatus(): void; openSettings(): void }): HTMLElement {
+export function setupCard(check: DoctorCheck, more: number, handlers: { recheck(): void; openStatus?(): void; openSettings?(): void }): HTMLElement {
   const p = problem(check.id);
   const log = h("pre.fixlog", { hidden: true, "aria-live": "polite" });
   const fixBtn = fixButton(check, ".btn--solid", log, handlers.recheck);
-  return h("div.setup", { role: "region", "aria-label": t("setup.region") },
+  return h("div.setup", { role: "region", "aria-label": t("setup.region"), ...(check.code ? { "data-dependency-code": check.code } : {}) },
     h("div.setup__head", null, h("span.setup__i", null, icon("warn")), h("div.setup__tx", null,
       h("div.setup__t", null, p.title),
       check.detail ? h("div.setup__d", null, check.detail) : null)),
-    h("p.setup__help", null, p.help),
+    check.code ? null : h("p.setup__help", null, p.help),
     log,
     h("div.setup__acts", null,
       fixBtn,
-      check.id === "backend" ? h("button.btn.btn--sm", { type: "button", onclick: handlers.openSettings }, t("common.openSettings")) : null,
-      h("button.btn.btn--sm.btn--quiet", { type: "button", onclick: handlers.recheck }, t("common.recheck")),
-      more > 0 ? h("button.btn.btn--sm.btn--quiet", { type: "button", onclick: handlers.openStatus }, t("setup.more", { n: more })) : null));
+      check.id === "backend" && handlers.openSettings ? h("button.btn.btn--sm", { type: "button", onclick: handlers.openSettings }, t("common.openSettings")) : null,
+      h("button.btn.btn--sm.btn--quiet", { type: "button", "data-action": "recheck-setup", onclick: handlers.recheck }, t("common.recheck")),
+      more > 0 && handlers.openStatus ? h("button.btn.btn--sm.btn--quiet", { type: "button", onclick: handlers.openStatus }, t("setup.more", { n: more })) : null));
 }
 
 // ───────────────────────────── empty state ─────────────────────────────
@@ -218,6 +220,7 @@ export function statusView(host: PanelHost, o: { back(): void; changed(checks: D
   const list = h("div.checks");
   const sum = h("div.status__sum", { role: "status" });
   let busy = false;
+  let refreshAgain = false;
   const logs = new Map<string, string>();
 
   const paint = (checks: DoctorCheck[]) => {
@@ -226,26 +229,34 @@ export function statusView(host: PanelHost, o: { back(): void; changed(checks: D
     setKids(list, checks.map((c) => {
       const log = h("pre.fixlog", { hidden: !logs.has(c.id), "aria-live": "polite" }, logs.get(c.id) ?? "");
       const p = problem(c.id);
-      const fixBtn = c.ok ? null : fixButton(c, ".btn--solid", log, () => { logs.set(c.id, log.textContent ?? ""); refresh(); });
+      const fixBtn = c.ok ? null : fixButton(c, ".btn--solid", log, () => {
+        if (!c.fix?.action) logs.set(c.id, log.textContent ?? "");
+        refresh();
+      });
       const settingsBtn = c.id === "backend" && !c.ok ? h("button.btn.btn--sm", { type: "button", onclick: o.openSettings }, t("common.openSettings")) : null;
-      return h(`div.check.check--${c.ok ? "ok" : "bad"}`, null,
+      return h(`div.check.check--${c.ok ? "ok" : "bad"}`, c.code ? { "data-dependency-code": c.code } : null,
         h("span.check__i", { "aria-hidden": "true" }, icon(c.ok ? "check" : "warn")),
         h("div.check__tx", null,
           h("div.check__t", null, c.label, h("span.sr", null, c.ok ? t("status.okSr") : t("status.badSr"))),
           c.detail ? h("div.check__d", null, c.detail) : null,
-          !c.ok ? h("p.check__help", null, p.help) : null,
+          !c.ok && !c.code ? h("p.check__help", null, p.help) : null,
           fixBtn || settingsBtn ? h("div.check__acts", null, fixBtn, settingsBtn) : null,
           log));
     }));
   };
   const refresh = () => {
-    if (busy) return;
+    if (busy) { refreshAgain = true; return; }
     busy = true;
     sum.textContent = t("common.checking");
     host.doctor().then((checks) => { paint(checks); o.changed(checks); }, (e) => {
       setKids(list, h("div.vempty", { role: "alert" }, icon("warn"), h("div.vempty__t", null, t("status.checkFailed")), h("div.vempty__d", null, errMessage(e))));
       sum.textContent = "";
-    }).finally(() => { busy = false; });
+    }).finally(() => {
+      busy = false;
+      if (!refreshAgain) return;
+      refreshAgain = false;
+      refresh();
+    });
   };
   if (o.initial) paint(o.initial);
   const recheck = h("button.btn.btn--sm", { type: "button", onclick: () => refresh() }, icon("retry"), t("common.recheck"));

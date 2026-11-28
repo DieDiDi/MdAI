@@ -1,7 +1,7 @@
 // The settings screen, as stacked cards: agent (backend, sign-in, model, effort, permissions from the backend's
 // catalog), appearance (settings-look.ts), Markdown context, chat, prompts, data and about. Every change saves at once
 // through `save(patch)`; the patches are built in settings-model.ts.
-import type { Appearance, BackendId, BackendStatus, Catalog, PanelSettings, SettingsHost } from "../types.ts";
+import type { Appearance, BackendId, BackendStatus, Catalog, DoctorCheck, PanelSettings, SettingsHost } from "../types.ts";
 import type { Look } from "./appearance.ts";
 import { clear, env, errMessage, h, icon, isMac } from "./dom.ts";
 import { effective, modeHelp, ownProviders, setFlag, setPerBackend, shortcuts } from "./settings-model.ts";
@@ -10,7 +10,7 @@ import { confirmAction, hint, radios, row, section, seg, select, selectField, su
 import { appearanceCard } from "./settings-look.ts";
 import { skillsCard } from "./settings-skills.ts";
 import { customAgentEditor } from "./settings-custom.ts";
-import { BACKEND_LABEL, BACKENDS, frame } from "./views.ts";
+import { BACKEND_LABEL, BACKENDS, frame, setupCard } from "./views.ts";
 import { UI_LANGUAGES, t, uiLanguageFor } from "../i18n.ts";
 
 type CatState = { state: "loading" } | { state: "ok"; catalog: Catalog } | { state: "error"; error: string };
@@ -26,6 +26,8 @@ export interface SettingsDeps {
   look: Look;
   /** "Create with the agent": a new chat starting with /create-skill (the panel only; Zotero's Settings pane has no chat). */
   createSkill?: () => void;
+  setupCheck?: () => DoctorCheck | undefined;
+  recheckSetup?: () => void;
   /**
    * Whether reading this backend's catalog costs nothing now (the open panel already read it). Reading one starts the agent
    * for a moment, so where this says no (Zotero's Settings pane) it waits for a button. Omitted: always read.
@@ -77,24 +79,28 @@ export function settingsView(host: SettingsHost, o: SettingsDeps): { el: HTMLEle
   /** Read the backend's catalog once; the runtime caches it, this remembers the answer for the screen. */
   function loadCatalog(b: BackendId, force = false) {
     if (!force && cats.has(b)) return;
-    cats.set(b, { state: "loading" });
+    const loading: CatState = { state: "loading" };
+    cats.set(b, loading);
     const source = JSON.stringify(host.getSettings().customAgent);
+    const current = () => cats.get(b) === loading && (b !== "custom" || source === JSON.stringify(host.getSettings().customAgent));
     host.runtime.catalog(b).then(
-      (catalog) => { if (b !== "custom" || source === JSON.stringify(host.getSettings().customAgent)) cats.set(b, { state: "ok", catalog }); },
-      (e) => { if (b !== "custom" || source === JSON.stringify(host.getSettings().customAgent)) cats.set(b, { state: "error", error: errMessage(e) }); },
+      (catalog) => { if (current()) cats.set(b, { state: "ok", catalog }); },
+      (e) => { if (current()) cats.set(b, { state: "error", error: errMessage(e) }); },
     ).finally(render);
   }
 
   // ───────────── sections ─────────────
 
-  function agent(s: PanelSettings): HTMLElement {
+  function agent(s: PanelSettings, setup?: DoctorCheck): HTMLElement {
     const b = s.backend;
     const sts = o.statuses();
     const cur = sts?.find((x) => x.id === b);
     const cat = cats.get(b);
     const parts: HTMLElement[] = [];
     const name = (b === "custom" && s.customAgent?.label) || BACKEND_LABEL[b];
-    if (!cat && (b === "custom" || (o.catalogReady && !o.catalogReady(b)))) {
+    if (setup) {
+      parts.push(setupCard(setup, 0, { recheck: o.recheckSetup ?? o.refreshStatuses }));
+    } else if (!cat && (b === "custom" || (o.catalogReady && !o.catalogReady(b)))) {
       if (b !== "custom" || s.customAgent) {
         parts.push(h("div.field", null, hint(t("settings.agent.readHint", { agent: name })),
           h("div", null, h("button.btn.btn--sm", { type: "button", onclick: () => loadCatalog(b, true) }, t("settings.agent.show", { agent: name })))));
@@ -124,8 +130,8 @@ export function settingsView(host: SettingsHost, o: SettingsDeps): { el: HTMLEle
     }
     return section(t("common.agent"), t("settings.agent.desc"),
       seg(t("common.agent"), BACKENDS.map((id) => ({ id, label: BACKEND_LABEL[id], title: sts?.find((x) => x.id === id && !x.available)?.reason })), b, (id) => void save({ backend: id as BackendId })),
-      hint(sts ? (cur?.available ? t("settings.agent.ready", { agent: cur.label }) : t("settings.agent.notReady", { agent: cur?.label ?? BACKEND_LABEL[b], reason: cur?.reason ?? t("health.notFound") })) : t("settings.agent.looking")),
-      b === "custom" ? customEditor() : signIn(s),
+      setup ? null : hint(sts ? (cur?.available ? t("settings.agent.ready", { agent: cur.label }) : t("settings.agent.notReady", { agent: cur?.label ?? BACKEND_LABEL[b], reason: cur?.reason ?? t("health.notFound") })) : t("settings.agent.looking")),
+      b === "custom" ? customEditor() : setup ? null : signIn(s),
       parts.length ? h("div.fields", null, ...parts) : null,
       hint(t("settings.agent.nextChat")));
   }
@@ -156,7 +162,10 @@ export function settingsView(host: SettingsHost, o: SettingsDeps): { el: HTMLEle
     const s = host.getSettings();
     const source = JSON.stringify(s.customAgent);
     if (source !== customSource) { customSource = source; cats.delete("custom"); }
-    if (s.backend !== "custom" && (!o.catalogReady || o.catalogReady(s.backend))) loadCatalog(s.backend);
+    const check = o.setupCheck?.();
+    const setup = check?.backend === s.backend && check.code && !check.ok ? check : undefined;
+    if (setup) cats.delete(s.backend);
+    else if (s.backend !== "custom" && (!o.catalogReady || o.catalogReady(s.backend))) loadCatalog(s.backend);
     // Rebuilding the page must not drop the keyboard user's place: refocus the control that had focus.
     const focused = (body.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
     const fid = focused && body.contains(focused) ? focused.dataset.fid : undefined;
@@ -165,7 +174,7 @@ export function settingsView(host: SettingsHost, o: SettingsDeps): { el: HTMLEle
     const top = scroller?.scrollTop ?? 0;
     clear(body);
     body.append(
-      agent(s), appearance(),
+      agent(s, setup), appearance(),
       section(t("settings.context"), t("settings.context.desc"),
         flag("followFocus", t("settings.context.follow"), t("settings.context.followHint")),
         flag("attachSelection", t("settings.context.selection"), t("settings.context.selectionHint")),

@@ -93,3 +93,30 @@ test('the new Agent owns its selected sources, event stream and saved profile', 
   assert.equal((await post('/api/storage', state, embedded)).status, 200);
   assert.deepEqual(await (await get('/api/storage')).json(), { [state.key]: state.value });
 });
+
+test('only an authorized explicit repair can install the fixed Codex bridge', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'notes-agent-install-test-'));
+  const runtime = mockRuntime();
+  const installed = [];
+  runtime.installBridge = async backend => { installed.push(backend); };
+  const app = await startNotesAgent({ port: 0, dataDir: directory, runtime, embed: true });
+  t.after(async () => {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const token = (await readFile(join(directory, 'embed-token'), 'utf8')).trim();
+  const headers = { 'Content-Type': 'application/json', Origin: 'null', Authorization: `Bearer ${token}` };
+  const url = app.url + '/api/agent/install-bridge';
+  const post = (body, extra = {}) => fetch(url, { method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body) });
+
+  assert.equal((await fetch(app.url + '/api/agents', { headers })).status, 200);
+  assert.equal((await fetch(url, { headers })).status, 404);
+  assert.equal((await post({ backend: 'codex' }, { Authorization: '' })).status, 403);
+  assert.equal((await post({ backend: 'codex' }, { Origin: 'https://external.example' })).status, 403);
+  assert.equal((await post({ backend: 'codex' }, { 'Content-Type': 'text/plain' })).status, 415);
+  assert.equal((await post({ backend: 'custom' })).status, 400);
+  assert.equal((await post({ backend: 'codex', packageName: 'cannot-be-chosen-by-the-client' })).status, 400);
+  assert.deepEqual(installed, []);
+  assert.equal((await post({ backend: 'codex' })).status, 200);
+  assert.deepEqual(installed, ['codex']);
+});

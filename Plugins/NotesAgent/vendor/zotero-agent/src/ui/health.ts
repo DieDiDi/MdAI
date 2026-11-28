@@ -13,14 +13,14 @@ export type HealthState = "unknown" | "checking" | "ok" | "warn" | "bad";
 export class Health {
   checks: DoctorCheck[] | null = null;
   statuses: BackendStatus[] | null = null;
-  private checking = false;
+  private checking: Promise<void> | null = null;
   private host: PanelHost;
   private changed: () => void;
 
   constructor(host: PanelHost, changed: () => void) { this.host = host; this.changed = changed; }
 
   /** A check is running now (the last result, if any, is still in `checks`). */
-  get busy(): boolean { return this.checking; }
+  get busy(): boolean { return this.checking !== null; }
 
   get failing(): DoctorCheck[] {
     return (this.checks ?? []).filter((c) => !c.ok).sort((a, b) => PRIORITY.indexOf(a.id) - PRIORITY.indexOf(b.id));
@@ -56,9 +56,12 @@ export class Health {
     this.changed();
   }
 
-  async refresh(): Promise<void> {
-    if (this.checking) return;
-    this.checking = true;
+  refresh(): Promise<void> {
+    this.checking ??= Promise.resolve().then(() => this.check());
+    return this.checking;
+  }
+
+  private async check(): Promise<void> {
     this.changed();
     try {
       const [checks] = await Promise.all([this.host.doctor(), this.refreshStatuses()]);
@@ -66,7 +69,7 @@ export class Health {
     } catch (e) {
       this.checks = [{ id: "backend", ok: false, label: t("health.statusCheck"), detail: errMessage(e) }];
     } finally {
-      this.checking = false;
+      this.checking = null;
       this.changed();
     }
   }

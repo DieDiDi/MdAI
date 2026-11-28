@@ -21,6 +21,11 @@ test("Windows recognizes relative npm and pnpm launcher targets without interpre
   assert.equal(windowsShimTarget(String.raw`"%~dp0\node.exe" "%~dp0\..\agent.exe" %*`), String.raw`..\agent.exe`);
   assert.equal(windowsShimTarget(String.raw`node "%dp0%\C:\agent.js" %*`), null);
   assert.equal(windowsShimTarget(String.raw`not a Node launcher`), null);
+  assert.equal(windowsShimTarget([
+    String.raw`SET "NODE_EXE=%~dp0\node.exe"`,
+    String.raw`SET "NPM_CLI_JS=%~dp0\node_modules\npm\bin\npm-cli.js"`,
+    '"%NODE_EXE%" "%NPM_CLI_JS%" %*',
+  ].join("\r\n")), String.raw`node_modules\npm\bin\npm-cli.js`);
 });
 
 test("the NotesAgent custom runtime starts Windows npm shims with literal arguments", {

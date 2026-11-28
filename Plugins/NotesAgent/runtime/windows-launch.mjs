@@ -36,7 +36,8 @@ export function windowsCandidates(command, directories, pathExt = ".COM;.EXE;.BA
 }
 
 export function windowsShimTarget(contents) {
-  const entry = shimTarget(contents.replace(/%~dp0[\\/]/gi, "%dp0%\\"));
+  // Node's own npm.cmd uses %~dp0 in a SET assignment. Preserve it for that parser.
+  const entry = shimTarget(contents) ?? shimTarget(contents.replace(/%~dp0[\\/]/gi, "%dp0%\\"));
   if (!entry || win32.isAbsolute(entry) || /[:%\r\n]/.test(entry)) return null;
   return entry;
 }
@@ -69,6 +70,10 @@ export function windowsLaunch(command, env) {
     } catch { /* A stale launcher must not prevent the remaining PATH search. */ }
   }
   return null;
+}
+
+export function windowsCommandPresent(command, env) {
+  return windowsCandidates(command, windowsDirectories(env.PATH), env.PATHEXT).some(executableFile);
 }
 
 export function windowsCodexExecutable(launch) {

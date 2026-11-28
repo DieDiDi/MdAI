@@ -115,6 +115,7 @@ export interface BackendStatus {
   available: boolean;
   /** "node not found", "claude is not logged in", ... */
   reason?: string;
+  code?: string;
   /** How the user is signed in, when the bridge says ("Claude Max"); empty for API-key mode. */
   account?: string;
 }
@@ -407,8 +408,10 @@ export interface DoctorCheck {
   ok: boolean;
   label: string;
   detail?: string;
+  code?: string;
+  backend?: BackendId;
   /** A fix the panel can run itself, named for its button ("Install zotero-cli"). */
-  fix?: { label: string; run: () => AsyncIterable<string> };
+  fix?: { label: string; action?: string; busy?: boolean; run: () => AsyncIterable<string> };
 }
 
 /** What `ui/` needs from the outside world. Implemented by zotero/host.ts; ui/ ships a fake for preview and tests. */

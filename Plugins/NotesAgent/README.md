@@ -24,6 +24,8 @@ npm start
 
 Agent 使用本机已经安装和登录的 CLI。Codex、Claude Code 和 pi 分别需要相应的 `codex-acp`、`claude-agent-acp` 和 `pi-acp`。OpenCode 自带 ACP。若桥接不在 `PATH`，可用 `NOTES_AGENT_CODEX_ACP`、`NOTES_AGENT_CLAUDE_ACP` 和 `NOTES_AGENT_PI_ACP` 指定路径。
 
+Codex 设置会显示桥接包 `@agentclientprotocol/codex-acp`、所需版本和安装位置。缺少桥接或私有安装需要修复时，点「安装到插件私有目录」，使用本机 npm 将指定版本安装到该插件数据目录下的 `bridges`，然后重新检测并读取模型列表。
+
 在「设置 → Agent → Custom」可接入本机已安装的 stdio ACP Agent。命令填可执行程序名或绝对路径，参数用 JSON 字符串数组，环境变量用 JSON 对象。保存后在新对话中使用。Custom 的模式由接入的程序提供，已保存的对话可在历史中阅读。
 
 会话记录、设置与工作区存放在本目录的 `.data/`，可以用 `npm start -- --data-dir=/path/to/profile --port=43179` 运行另一套隔离环境。附带的正文随聊天请求交给所选 Agent。

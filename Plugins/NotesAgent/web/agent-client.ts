@@ -9,6 +9,10 @@ export interface EmbeddedHost {
   nonce: string;
 }
 
+export interface NotesBackendStatus extends BackendStatus {
+  bridge?: { packageName: string; version: string; directory: string; installedVersion?: string; canInstall: boolean };
+}
+
 export const embeddedHost = (window as Window & { __notesAgentEmbed?: EmbeddedHost }).__notesAgentEmbed;
 
 export async function api<T>(path: string, body?: unknown, keepalive = false): Promise<T> {
@@ -169,11 +173,13 @@ class RemoteSession implements AgentSession {
   }
 }
 
-export const agentRuntime: AgentRuntime = {
-  detect: () => api<BackendStatus[]>("/api/agents"),
+export const agentRuntime = {
+  detect: () => api<NotesBackendStatus[]>("/api/agents"),
   catalog: (backend) => api<Catalog>("/api/agent/catalog", { backend }),
   async start(options: StartOpts) {
     const description = await api<SessionDescription>("/api/agent/start", options);
     return new RemoteSession(description);
   },
-};
+} satisfies AgentRuntime;
+
+export const installCodexBridge = () => api<null>("/api/agent/install-bridge", { backend: "codex" });

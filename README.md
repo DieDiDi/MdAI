@@ -5,11 +5,13 @@ MdAI 是一款本地 Markdown 笔记应用。把已有文件或文件夹加入�
 | 平台 | 支持范围 | 构建产物 |
 | --- | --- | --- |
 | macOS | macOS 14 及以上，Apple Silicon 或 Intel。原生窗口、笔记管理、脚本和 Agent 插件。 | `build/MdAI.app`、`build/MdAI-macOS-<arch>.zip` |
-| Windows | Windows x64。Markdown 导入、分类、搜索、标签页、源码与预览、编辑模式，以及内置的「笔记 Agent」和「笔记脚本」插件。 | `build/MdAI-Windows-x64-1.0.2.zip`、`build/windows-installer/MdAI-Windows-x64-1.0.2-Setup.exe` |
+| Windows | Windows x64。Markdown 导入、分类、搜索、标签页、源码与预览、编辑模式，以及内置的「笔记 Agent」和「笔记脚本」插件。 | `build/MdAI-Windows-x64-<version>.zip`、`build/windows-installer/MdAI-Windows-x64-<version>-Setup.exe` |
 
 Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。两个平台可打开同一批 Markdown 文件，分类和文件入口目前分别保存在本机索引中。
 
-打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。笔记分类旁的 `N` 图标打开「笔记 Agent」，`{}` 图标打开「笔记脚本」，两个面板可以同时打开。笔记 Agent 使用本机已配置的 CLI，在插件设置中选择。Codex 需要 `codex` 和 `codex-acp` 可从系统 `PATH` 找到，使用 ChatGPT 登录时先在终端执行 `codex login`。在笔记脚本里选择工作目录后，也可以直接创建 Markdown 文件。
+打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。笔记分类旁的 `N` 图标打开「笔记 Agent」，`{}` 图标打开「笔记脚本」，两个面板可以同时打开。在笔记脚本里选择工作目录后，也可以直接创建 Markdown 文件。
+
+笔记 Agent 使用本机已配置的 CLI，在插件设置中选择。使用 ChatGPT 登录时，先在终端执行 `codex login`。如果插件提示缺少 Codex ACP 桥接，点「安装到插件私有目录」。插件会用随 Node.js 提供的 npm 安装界面标出的版本，重新检测并加载模型列表。
 
 ## 从源码构建
 

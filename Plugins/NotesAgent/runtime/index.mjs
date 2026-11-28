@@ -4,13 +4,13 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { AcpClient } from "../vendor/zotero-agent/src/agent/acp.ts";
 import { BACKENDS, BACKEND_IDS, backendOf, findCli, isNative } from "../vendor/zotero-agent/src/agent/backends.ts";
-import { locateBridge } from "../vendor/zotero-agent/src/agent/bridges.ts";
+import { ensureBridge, inspectBridge, locateBridge } from "../vendor/zotero-agent/src/agent/bridges.ts";
 import { bridgeEnv, findBinary, stripApiKeys } from "../vendor/zotero-agent/src/agent/env.ts";
 import { AcpAgentSession } from "../vendor/zotero-agent/src/agent/session.ts";
 import { readCustomAgent } from "../vendor/zotero-agent/src/custom-agent.ts";
 import { t } from "../vendor/zotero-agent/src/i18n.ts";
 import { createNodeSpawner } from "./node-spawner.mjs";
-import { executableFile, systemExecutable, windows, windowsCodexExecutable, windowsDirectories, windowsLaunch } from "./windows-launch.mjs";
+import { executableFile, systemExecutable, windows, windowsCodexExecutable, windowsCommandPresent, windowsDirectories, windowsLaunch } from "./windows-launch.mjs";
 
 const bridges = {
   codex: { command: "codex-acp", setting: "NOTES_AGENT_CODEX_ACP", mode: "read-only" },
@@ -39,6 +39,10 @@ function inheritedEnvironment(source) {
 
 function directLaunch(command) {
   return command && { command, args: [], native: command };
+}
+
+function dependencyError(code, message, bridge, cause) {
+  return Object.assign(new Error(message, { cause }), { code, bridge });
 }
 
 async function findExecutable(spawner, env, command) {
@@ -140,16 +144,64 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
   let stopping = false;
   let shuttingDown;
 
+  const codexSpec = BACKENDS.codex;
+  const codexPackage = `${codexSpec.pkg}@${codexSpec.version}`;
+  const codexSetting = bridges.codex.setting;
+  const codexBridgeInfo = (canInstall) => ({
+    packageName: codexSpec.pkg, version: codexSpec.version, directory: privateBridges, canInstall,
+  });
+
+  async function requireCodexNode() {
+    const node = await nodeExecutable();
+    if (!node) throw dependencyError("node_missing", `找不到 Node.js。请安装 Node.js 及 npm 以使用 ${codexPackage}。`, codexBridgeInfo(false));
+    return node;
+  }
+
+  function codexBridgeFailure(cause) {
+    return dependencyError("bridge_unlaunchable", `无法启动 Codex ACP 桥接（${codexPackage}）。${cause.message}`,
+      codexBridgeInfo(false), cause);
+  }
+
+  async function resolveCodexBridge(configured) {
+    if (configured) {
+      throw codexBridgeFailure(new Error(`请检查 ${codexSetting} 指向的可执行文件或 npm 启动器。`));
+    }
+    const node = await requireCodexNode();
+    let installed;
+    try { installed = await inspectBridge(spawner, env, node, privateBridges, codexSpec); }
+    catch (error) { throw codexBridgeFailure(error); }
+    if (installed.status === "ready") return { command: node, args: [installed.location.entry] };
+    if (installed.status === "version_mismatch") {
+      throw dependencyError("bridge_version_mismatch", `Codex ACP 桥接版本不匹配。插件目录中已安装 ${installed.version}，需要 ${codexPackage}。`,
+        { ...codexBridgeInfo(true), installedVersion: installed.version });
+    }
+    if (installed.status === "unlaunchable") throw codexBridgeFailure(new Error(installed.reason));
+    if (windows && windowsCommandPresent(bridges.codex.command, env)) {
+      throw dependencyError("bridge_unlaunchable", `无法运行 PATH 中的 Codex ACP 启动器。可以改为在插件目录中安装 ${codexPackage}。`,
+        codexBridgeInfo(true));
+    }
+    throw dependencyError("bridge_missing", `缺少 Codex ACP 桥接。需要 ${codexPackage}，可以安装到插件目录。`, codexBridgeInfo(true));
+  }
+
+  async function requireCli(spec) {
+    const cli = windows ? windowsLaunch(spec.cli.name, env) : directLaunch(await findCli(spawner, env, spec));
+    if (cli) return cli;
+    if (spec.id === "codex") {
+      throw dependencyError("cli_missing", "找不到 Codex CLI（codex）。请安装后确认 codex --version 可以运行。");
+    }
+    throw new Error(`找不到 ${spec.cli.name}。请确认终端 PATH。`);
+  }
+
   async function backend(id) {
     if (!Object.hasOwn(BACKENDS, id)) throw new Error("未知 Agent。");
     const spec = BACKENDS[id];
     const builtin = bridges[id];
-    const cli = windows ? windowsLaunch(spec.cli.name, env) : directLaunch(await findCli(spawner, env, spec));
-    if (!cli) throw new Error(`找不到 ${spec.cli.name}。请确认终端 PATH。`);
+    const cli = await requireCli(spec);
     if (isNative(spec)) return { spec, cli, command: cli.command, args: [...cli.args, ...spec.acpArgs] };
     const configured = env[builtin.setting];
     const executable = await findExecutable(spawner, env, configured || builtin.command);
     if (executable) return { spec, cli, command: executable.command, args: executable.args };
+    if (id === "codex") return { spec, cli, ...await resolveCodexBridge(configured) };
     if (!configured) {
       const node = await nodeExecutable();
       if (node) {
@@ -202,10 +254,21 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
     if (opts.backend === "opencode") configureOpenCode(childEnv, join(directory, "opencode"));
     if (stopping) throw new Error("Agent 已关闭。");
 
-    const client = await AcpClient.spawn({ spawner, command, args, cwd, env: childEnv, initTimeoutMs: 45_000 });
+    let client;
+    try { client = await AcpClient.spawn({ spawner, command, args, cwd, env: childEnv, initTimeoutMs: 45_000 }); }
+    catch (error) { throw opts.backend === "codex" ? codexBridgeFailure(error) : error; }
     clients.add(client);
     try {
       if (stopping) throw new Error("Agent 已关闭。");
+      let initialized;
+      if (opts.backend === "codex") {
+        try { initialized = await client.initialize(); }
+        catch (error) {
+          const stderr = client.stderrTail();
+          throw codexBridgeFailure(new Error([error.message, stderr].filter(Boolean).join("\n"), { cause: error }));
+        }
+        if (stopping) throw new Error("Agent 已关闭。");
+      }
       const { editorMcp, approveEditorTool, ...sessionOptions } = opts;
       const canAddEditor = !!editorMcp && (custom || opts.backend === "codex" || opts.backend === "claude-code");
       let mode = custom ? opts.mode : bridges[opts.backend].mode;
@@ -213,7 +276,7 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
       const session = await AcpAgentSession.open(client, spec, {
         ...sessionOptions, cwd, locked: !custom, mode,
         ...(canAddEditor ? { editorMcp, approveEditorTool } : {}),
-      });
+      }, initialized);
       if (stopping) throw new Error("Agent 已关闭。");
 
       if (!custom) {
@@ -274,7 +337,11 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
           await backend(id);
           return { id, label, available: true };
         } catch (error) {
-          return { id, label, available: false, reason: error.message };
+          return {
+            id, label, available: false, reason: error.message,
+            ...(error.code && id === "codex" ? { code: error.code } : {}),
+            ...(error.bridge ? { bridge: error.bridge } : {}),
+          };
         }
       });
       const custom = customBackend().then(
@@ -283,12 +350,31 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
       );
       return Promise.all([...builtin, custom]);
     },
+    async installBridge(id) {
+      if (stopping) throw new Error("Agent 已关闭。");
+      if (id !== "codex") throw new Error("此 Agent 不支持安装 ACP 桥接。");
+      await requireCli(codexSpec);
+      if (env[codexSetting]) {
+        throw new Error(`请先移除 ${codexSetting}，才能使用插件目录中的 Codex ACP 桥接。`);
+      }
+      const node = await requireCodexNode();
+      try {
+        await ensureBridge({
+          spawner, env, node, bridgeDir: privateBridges, spec: codexSpec,
+          ignoreScripts: true,
+          ...(windows ? { resolveNpm: (environment) => windowsLaunch("npm", environment) } : {}),
+        });
+      } catch (error) {
+        throw dependencyError("bridge_install_failed", `无法安装 ${codexPackage}。${error.message}`, codexBridgeInfo(true), error);
+      }
+      catalogs.delete(id);
+    },
     catalog(id) {
       if (id === "custom") return readCatalog(id);
       if (!catalogs.has(id)) {
         const pending = readCatalog(id);
         catalogs.set(id, pending);
-        void pending.catch(() => catalogs.delete(id));
+        void pending.catch(() => { if (catalogs.get(id) === pending) catalogs.delete(id); });
       }
       return catalogs.get(id);
     },

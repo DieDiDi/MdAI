@@ -146,6 +146,7 @@ const BASE = `
 .zmc .setup__tx { min-width: 0; }
 .zmc .setup__t { font-weight: 600; line-height: 1.4; }
 .zmc .setup__d { font-size: var(--fs-2); color: var(--ink-muted); overflow-wrap: anywhere; }
+.zmc [data-dependency-code] :is(.setup__d, .check__d) { white-space: pre-line; }
 .zmc .setup__help { margin: var(--s2) 0 0; color: var(--ink-muted); font-size: var(--fs-2); line-height: 1.5; }
 .zmc .setup__acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
 .zmc .fixlog { margin: var(--s2) 0 0; padding: var(--s2) var(--s3); max-height: 144px; overflow: auto; border-radius: var(--r1); background: var(--paper-sunk); font: var(--fs-1)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

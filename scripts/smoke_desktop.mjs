@@ -4,23 +4,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { root, stageDesktop } from './stage_desktop.mjs';
 import { testRelease } from '../Desktop/test/release-debugger.mjs';
+import { codexBridgeEnvironment, exerciseCodexBridge } from '../Desktop/test/codex-bridge.mjs';
 
-// Windows can return an 8.3 alias for TEMP. Use its long path in both processes.
-const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mdai-desktop-test-')));
-try {
-  let executable = process.argv[2];
-  const release = process.argv.includes('--release');
-  if (executable === '--mac') {
-    const app = path.join(scratch, 'MdAINotesRuntime.app');
-    execFileSync('ditto', [path.join(root, 'build', 'MdAINotesRuntime.app'), app]);
-    await stageDesktop(path.join(app, 'Contents', 'Resources'), { smoke: !release });
-    execFileSync('codesign', ['--force', '--deep', '--sign', '-', app]);
-    executable = path.join(app, 'Contents', 'MacOS', 'Yank Note');
-  }
-  if (!executable) throw new Error('Pass an Electron smoke executable or --mac to use the prepared macOS runtime.');
-  const environment = { ...process.env, MDAI_SMOKE_DIRECTORY: scratch };
-  delete environment.ELECTRON_RUN_AS_NODE;
-  delete environment.NODE_OPTIONS;
+function configureWorkspaceFixture(environment, scratch) {
   const scriptSettings = path.join(scratch, 'profile', 'PluginData', 'notes-scripts');
   fs.mkdirSync(scriptSettings, { recursive: true });
   fs.writeFileSync(path.join(scriptSettings, 'host-settings.json'), JSON.stringify({ directory: fs.realpathSync(scratch) }));
@@ -43,8 +29,30 @@ try {
   delete environment.NOTES_AGENT_CODEX_ACP;
   const pathKey = Object.keys(environment).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
   environment[pathKey] = [bin, path.dirname(process.execPath), environment[pathKey] ?? ''].join(path.delimiter);
+}
+
+// Windows can return an 8.3 alias for TEMP. Use its long path in both processes.
+const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mdai-desktop-test-')));
+try {
+  let executable = process.argv[2];
+  const release = process.argv.includes('--release');
+  const codexBridge = process.argv.includes('--codex-bridge');
+  if (codexBridge && !release) throw new Error('The Codex bridge test requires the packaged release executable.');
+  if (executable === '--mac') {
+    const app = path.join(scratch, 'MdAINotesRuntime.app');
+    execFileSync('ditto', [path.join(root, 'build', 'MdAINotesRuntime.app'), app]);
+    await stageDesktop(path.join(app, 'Contents', 'Resources'), { smoke: !release });
+    execFileSync('codesign', ['--force', '--deep', '--sign', '-', app]);
+    executable = path.join(app, 'Contents', 'MacOS', 'Yank Note');
+  }
+  if (!executable) throw new Error('Pass an Electron smoke executable or --mac to use the prepared macOS runtime.');
+  const environment = { ...process.env, MDAI_SMOKE_DIRECTORY: scratch };
+  delete environment.ELECTRON_RUN_AS_NODE;
+  delete environment.NODE_OPTIONS;
+  if (codexBridge) codexBridgeEnvironment(environment, scratch);
+  else configureWorkspaceFixture(environment, scratch);
   if (release) {
-    await testRelease(executable, scratch, environment);
+    await testRelease(executable, scratch, environment, codexBridge ? { exercise: exerciseCodexBridge, checkAgentFixture: false } : undefined);
   } else {
     execFileSync(executable, [`--user-data-dir=${path.join(scratch, 'profile')}`], {
       stdio: 'inherit', timeout: 120_000, env: environment,

@@ -12,21 +12,52 @@ export interface BridgeLocation {
   version: string;
 }
 
-const LOCATE_SCRIPT =
-  'const fs=require("fs"),path=require("path");' +
-  "try{const d=path.join(process.argv[1],'node_modules',process.argv[2]);" +
-  "const p=JSON.parse(fs.readFileSync(path.join(d,'package.json'),'utf8'));" +
-  "const b=typeof p.bin==='string'?p.bin:Object.values(p.bin||{})[0];" +
-  "const e=path.join(d,b);fs.accessSync(e);" +
-  "console.log(JSON.stringify({version:p.version,entry:e}))}catch(e){}";
+type BridgeInspection =
+  | { status: "ready"; location: BridgeLocation }
+  | { status: "missing" }
+  | { status: "version_mismatch"; version: string }
+  | { status: "unlaunchable"; reason: string };
 
-/** The installed bridge for `spec`, or null when it is missing (or a different version than pinned). */
+const INSPECT_SCRIPT = `
+const fs = require("node:fs"), path = require("node:path");
+const [bridgeDir, pkg, version] = process.argv.slice(1);
+function inspect() {
+  const dir = path.join(bridgeDir, "node_modules", pkg);
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT" && !fs.existsSync(dir)) return { status: "missing" };
+    throw error;
+  }
+  if (typeof manifest.version !== "string") throw new Error("Missing package version");
+  if (manifest.version !== version) return { status: "version_mismatch", version: manifest.version };
+  const bin = typeof manifest.bin === "string" ? manifest.bin :
+    manifest.bin?.[pkg.split("/").pop()] ?? Object.values(manifest.bin ?? {})[0];
+  if (typeof bin !== "string" || !bin) throw new Error("Missing package entry point");
+  const entry = path.resolve(dir, bin);
+  const relative = path.relative(dir, entry);
+  if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
+    throw new Error("Package entry point is outside the package directory");
+  }
+  if (!fs.statSync(entry).isFile()) throw new Error("Package entry point is not a file");
+  return { status: "ready", location: { version, entry } };
+}
+try { console.log(JSON.stringify(inspect())); }
+catch (error) { console.log(JSON.stringify({ status: "unlaunchable", reason: error.message })); }
+`;
+
+/** Inspect the pinned private installation without running the bridge itself. */
+export async function inspectBridge(spawner: Spawner, env: Record<string, string>, node: string, bridgeDir: string, spec: BridgeSpec): Promise<BridgeInspection> {
+  const result = await spawner.run(node, ["-e", INSPECT_SCRIPT, bridgeDir, spec.pkg, spec.version], { env, timeoutMs: 15_000 });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not inspect the bridge installation with Node.js.");
+  return JSON.parse(result.stdout.trim()) as BridgeInspection;
+}
+
+/** The installed entry for the pinned bridge, or null if it needs installation. */
 export async function locateBridge(spawner: Spawner, env: Record<string, string>, node: string, bridgeDir: string, spec: BridgeSpec): Promise<BridgeLocation | null> {
-  const r = await spawner.run(node, ["-e", LOCATE_SCRIPT, bridgeDir, spec.pkg], { env, timeoutMs: 15_000 });
-  const line = r.stdout.trim().split("\n").pop();
-  if (!line) return null;
-  const found = JSON.parse(line) as BridgeLocation;
-  return found.version === spec.version ? found : null;
+  const result = await inspectBridge(spawner, env, node, bridgeDir, spec);
+  return result.status === "ready" ? result.location : null;
 }
 
 const LOCATE_CODEX_SCRIPT =
@@ -90,6 +121,8 @@ interface EnsureBridgeOpts {
   node: string;
   bridgeDir: string;
   spec: BridgeSpec;
+  resolveNpm?: (env: Record<string, string>) => { command: string; args: string[] } | null;
+  ignoreScripts?: boolean;
   onProgress?: (message: string) => void;
 }
 
@@ -110,11 +143,15 @@ async function install(opts: EnsureBridgeOpts): Promise<BridgeLocation> {
   const have = await locateBridge(spawner, env, node, bridgeDir, spec);
   if (have) return have;
 
-  const npm = await findBinary(spawner, env, "npm");
-  if (!npm) throw new Error(`npm was not found on your PATH, so ${spec.label}'s bridge (${spec.pkg}) cannot be installed. Install Node.js (it includes npm).`);
+  const npm = opts.resolveNpm?.(env);
+  const command = opts.resolveNpm ? npm?.command : await findBinary(spawner, env, "npm");
+  if (!command) throw new Error(`npm was not found on your PATH, so ${spec.label}'s bridge (${spec.pkg}) cannot be installed. Install Node.js (it includes npm).`);
 
   opts.onProgress?.(`Installing ${spec.pkg}@${spec.version}…`);
-  const r = await spawner.run(npm, ["install", "--prefix", bridgeDir, `${spec.pkg}@${spec.version}`, "--no-audit", "--no-fund", "--loglevel=error"], {
+  const r = await spawner.run(command, [
+    ...(npm?.args ?? []), "install", "--prefix", bridgeDir, `${spec.pkg}@${spec.version}`,
+    "--save-exact", "--no-audit", "--no-fund", "--loglevel=error", ...(opts.ignoreScripts ? ["--ignore-scripts"] : []),
+  ], {
     env,
     timeoutMs: 600_000,
   });

@@ -7,7 +7,7 @@ import { env, errMessage, h, icon, setKids } from "./dom.ts";
 import { LIMIT, arrange, countLabel, search, shortName, withHeadings, type Row } from "./model-list.ts";
 import { t } from "../i18n.ts";
 
-export interface AgentChoice { id: BackendId; label: string; available?: boolean | undefined; reason?: string | undefined }
+export interface AgentChoice { id: BackendId; label: string; available?: boolean | undefined; reason?: string | undefined; canConfigure?: boolean }
 export interface Choices {
   backend: BackendId;
   agents: AgentChoice[];
@@ -165,7 +165,7 @@ export class Pickers {
   /** Another agent: at once on an empty chat; a chat with messages is never cut without asking. */
   private chooseAgent(a: AgentChoice): void {
     if (a.id === this.choices.backend) { this.note(null); return; }
-    if (a.available === false) {
+    if (a.available === false && !a.canConfigure) {
       this.note(t("settings.agent.notReady", { agent: a.label, reason: a.reason ?? t("health.notFound") }), [[t("common.checkSetup"), () => { this.close(); this.opts.checkSetup(); }]]);
       return;
     }
