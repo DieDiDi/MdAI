@@ -52,6 +52,7 @@ async function startService() {
   const { createCodexBridge } = require('../server/newapp3-codex.js');
   const { registerAction } = require('../action.js');
   const { getProxyDispatcher, newProxyDispatcher } = require('../proxy-dispatcher.js');
+  const { initEnvs } = require('../envs.js');
   const config = require('../config.js').default;
   require('../proxy.js');
   require('../i18n.js');
@@ -63,6 +64,7 @@ async function startService() {
     registerAction(name, () => {});
   }
   require('../startup.js').default();
+  initEnvs();
   config.set('editor.external-file-readonly', false);
   config.set('extension.auto-upgrade', false);
   const codex = createCodexBridge(codexToken, () => {

@@ -18,7 +18,10 @@ async function exerciseWorkspace({ directory, shell, editor }) {
   await writeFile(firstFile, '# 旧内容\n');
   await writeFile(secondFile, '# 第二篇\n');
   const command = (...args) => shell(`window.workspace.command(...${JSON.stringify(args)})`);
-  const press = selector => shell(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const press = async selector => {
+    await until(`Workspace did not become ready for ${selector}`, () => shell('!busy'));
+    await shell(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  };
   const pressed = selector => shell(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-pressed') === 'true'`);
   const text = selector => editor(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
   const waitFile = (file, expected) => until(`Original file was not saved as ${expected}`, async () => (await readFile(file, 'utf8')).includes(expected));
@@ -88,8 +91,13 @@ async function exerciseWorkspace({ directory, shell, editor }) {
   await press('#toggle-agent');
   await until('Agent sidebar could not be closed', async () => !await pressed('#toggle-agent'));
   await press('.library-row[title$="笔记 B.markdown"]');
-  await until('Switching notes dropped edit mode or kept the previous title', async () =>
-    await pressed('#edit-mode') && (await text('.newapp3-source-heading')).includes('笔记 B.markdown'));
+  try {
+    await until('Switching notes dropped edit mode or kept the previous title', async () =>
+      await pressed('#edit-mode') && (await text('.newapp3-source-heading')).includes('笔记 B.markdown'));
+  } catch (error) {
+    const diagnostic = await shell(`({ message: document.querySelector('#status').textContent, activeId: state.activeId, editMode: state.editMode })`);
+    throw new Error(`${error.message}. ${JSON.stringify(diagnostic)}`, { cause: error });
+  }
   assert.equal((await command('snapshot')).tabs.length, 2);
   await press('#edit-mode');
   await until('Exiting edit mode did not restore the second tab display', async () =>

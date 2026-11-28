@@ -48,5 +48,5 @@ try {
   }
   console.log(`Desktop smoke passed on ${process.platform}${release ? ' using the release executable' : ''}.`);
 } finally {
-  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
 }
