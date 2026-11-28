@@ -46,6 +46,17 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   });
 
+  if (process.platform === 'win32') {
+    const titlebar = await shell(`(() => {
+      const bar = document.querySelector('#window-bar');
+      return {
+        visible: !bar.hidden && bar.getBoundingClientRect().height > 0,
+        toolbar: Boolean(bar.querySelector('.toolbar')),
+        menus: [...bar.querySelectorAll('[data-app-menu]')].map(button => button.dataset.appMenu),
+      };
+    })()`);
+    assert.deepEqual(titlebar, { visible: true, toolbar: true, menus: ['file', 'edit'] });
+  }
   assert.equal(await shell('document.querySelector("#toggle-agent") === null'), true);
   await until('The two original plugin icons did not load', () => shell(`['#plugin-notes-agent', '#plugin-notes-scripts'].every(id => !document.querySelector(id).hidden)`));
   const railInside = await shell(`(() => {

@@ -213,6 +213,20 @@ function bind(id, handler) {
   });
 }
 
+if (new URLSearchParams(location.search).get('titlebar') === 'compact') {
+  const titlebar = $('window-bar');
+  titlebar.append(document.querySelector('.toolbar'));
+  for (const item of titlebar.querySelectorAll('[data-app-menu]')) {
+    item.addEventListener('click', () => {
+      const { left, bottom } = item.getBoundingClientRect();
+      void run('application-menu', item.dataset.appMenu, Math.round(left), Math.round(bottom));
+    });
+  }
+  document.body.classList.add('compact-titlebar');
+  sidebar.querySelector('.brand strong').textContent = '笔记库';
+  titlebar.hidden = false;
+}
+
 bind('new-note', () => run('new-note', selectedCategory));
 bind('import-files', () => run('import-files', selectedCategory));
 bind('empty-import', () => run('import-files', selectedCategory));

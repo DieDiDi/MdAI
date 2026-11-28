@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, WebContentsView } = require('electron');
 const { mkdirSync } = require('node:fs');
 const { stat, writeFile } = require('node:fs/promises');
 const path = require('node:path');
@@ -9,13 +9,16 @@ const { createPluginEditor } = require('./plugin-editor.cjs');
 const { createPluginHost } = require('./plugin-host.cjs');
 
 const sidebarWidth = 252;
-const railWidth = 36;
-const toolbarHeight = 92;
+const compactTitlebar = process.platform === 'win32';
+const railWidth = compactTitlebar ? 44 : 36;
+const titlebarHeight = 40;
+const tabbarHeight = 38;
+const workspaceTop = compactTitlebar ? titlebarHeight + tabbarHeight : 92;
 const pluginHeaderHeight = 36;
 const minimumPanelWidth = 195;
 const minimumEditorWidth = 340;
 const shellPage = path.join(__dirname, 'renderer', 'index.html');
-const shellURL = pathToFileURL(shellPage).href;
+const shellURL = pathToFileURL(shellPage).href + (compactTitlebar ? '?titlebar=compact' : '');
 const formats = [{ name: 'Markdown', extensions: markdownExtensions.map(ext => ext.slice(1)) }];
 
 app.setName('MdAI');
@@ -111,9 +114,9 @@ function layoutWorkspace() {
   const panelWidth = preferred => preferred ? minimumPanelWidth + Math.floor((preferred - minimumPanelWidth) * scale) : 0;
   panelWidths = { left: panelWidth(left), right: panelWidth(right) };
   const center = Math.max(1, width - x - panelWidths.left - panelWidths.right);
-  editor.setBounds({ x: x + panelWidths.left, y: toolbarHeight, width: center, height: Math.max(1, height - toolbarHeight) });
+  editor.setBounds({ x: x + panelWidths.left, y: workspaceTop, width: center, height: Math.max(1, height - workspaceTop) });
   editor.setVisible(!overlayVisible && Boolean(activeId));
-  const y = toolbarHeight + pluginHeaderHeight;
+  const y = workspaceTop + pluginHeaderHeight;
   pluginHost?.setBounds({
     left: { x, y, width: panelWidths.left, height: Math.max(1, height - y) },
     right: { x: x + panelWidths.left + center, y, width: panelWidths.right, height: Math.max(1, height - y) },
@@ -282,6 +285,13 @@ function installCommands() {
   });
   const commands = {
     'snapshot': () => undefined,
+    'application-menu': (id, x, y) => {
+      const menu = Menu.getApplicationMenu()?.getMenuItemById(id)?.submenu;
+      const [width, height] = window.getContentSize();
+      if (!compactTitlebar || !menu || !Number.isInteger(x) || !Number.isInteger(y) ||
+          x < 0 || x >= width || y < 0 || y >= height) return;
+      menu.popup({ window, x, y });
+    },
     'import-files': async categoryId => {
       const selection = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], filters: formats });
       if (!selection.canceled) return importNotes(selection.filePaths, categoryId, selection.filePaths.length === 1);
@@ -348,12 +358,24 @@ function safeEditorNavigation(content) {
   content.session.setPermissionCheckHandler(() => false);
 }
 
+function titlebarOverlay() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  return { height: titlebarHeight, color: dark ? '#20251f' : '#f7f6f1', symbolColor: dark ? '#eaede5' : '#292d24' };
+}
+
 function createWindow() {
+  const overlay = compactTitlebar ? titlebarOverlay() : null;
   window = new BrowserWindow({
     title: 'MdAI', width: 1240, height: 780, minWidth: 740, minHeight: 480,
-    backgroundColor: '#f5f4f0',
+    backgroundColor: overlay?.color ?? '#f5f4f0',
+    ...(overlay && { titleBarStyle: 'hidden', titleBarOverlay: overlay }),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true },
   });
+  const syncTitlebar = () => window?.setTitleBarOverlay(titlebarOverlay());
+  if (compactTitlebar) {
+    window.setMenuBarVisibility(false);
+    nativeTheme.on('updated', syncTitlebar);
+  }
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.setVisualZoomLevelLimits(1, 1);
@@ -380,6 +402,7 @@ function createWindow() {
     }).catch(error => publish(error.message)).finally(() => { closing = false; });
   });
   window.on('closed', () => {
+    if (compactTitlebar) nativeTheme.off('updated', syncTitlebar);
     editor.webContents.close();
     window = null;
   });
@@ -398,7 +421,7 @@ function createWindow() {
     await pluginEditor.install();
   });
   void editorReady.catch(error => publish(error.message));
-  return window.loadFile(shellPage);
+  return window.loadURL(shellURL);
 }
 
 async function start() {
@@ -407,14 +430,14 @@ async function start() {
   await startService();
   installCommands();
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: '文件', submenu: [
+    { id: 'file', label: '文件', submenu: [
       { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => void serialize(saveNote).catch(error => publish(error.message)) },
       { label: '关闭标签', accelerator: 'CmdOrCtrl+W', click: () => {
         if (activeId) void serialize(() => closeTab(activeId)).then(() => publish()).catch(error => publish(error.message));
       } },
       { type: 'separator' }, { label: '退出', role: 'quit' },
     ] },
-    { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { id: 'edit', label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   ]));
   await createWindow();
 }

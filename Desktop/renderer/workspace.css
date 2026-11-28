@@ -88,3 +88,70 @@ dialog::backdrop { background: #1117; }
 dialog h2 { margin: 0 0 12px; font-size: 17px; }
 dialog label { display: block; margin-bottom: 5px; color: var(--muted); }
 .dialog-actions { display: flex; justify-content: end; gap: 6px; margin-top: 14px; }
+
+.compact-titlebar {
+  grid-template-columns: 252px 44px minmax(0, 1fr);
+  grid-template-rows: 40px minmax(0, 1fr);
+}
+
+#window-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  width: env(titlebar-area-width, 100%);
+  margin-inline-start: env(titlebar-area-x, 0px);
+  min-width: 0;
+  z-index: 4;
+  background: var(--canvas);
+  app-region: drag;
+}
+#window-bar button, #window-bar summary, #window-bar #location, #window-bar .note-menu { app-region: no-drag; }
+.window-identity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding-inline: 11px 14px;
+  user-select: none;
+}
+.window-identity strong { font-size: 12px; font-weight: 650; }
+.window-menus { display: flex; gap: 2px; flex: none; padding-inline-end: 9px; border-inline-end: 1px solid var(--line); }
+.window-menus button { font-size: 12px; }
+#window-bar .toolbar { flex: 1; min-width: 0; padding-inline: 12px 8px; gap: 6px; border: 0; }
+#window-bar #location { flex: 0 1 auto; min-width: 0; font-size: 12px; }
+#window-bar .modes { margin-inline-start: auto; flex: none; }
+#window-bar button { min-height: 26px; padding: 3px 7px; white-space: nowrap; }
+#window-bar #save-note, #window-bar #note-menu { flex: none; }
+#window-bar summary { width: 28px; height: 28px; line-height: 1; }
+#window-bar .note-menu { position: absolute; top: calc(100% + 7px); right: 0; padding: 3px; }
+
+.compact-titlebar #sidebar {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+.compact-titlebar .brand { padding: 0 4px 10px; font-size: 13px; }
+.compact-titlebar .brand img { display: none; }
+.compact-titlebar .search { padding-block: 10px; }
+.compact-titlebar .library-row { padding-block: 5px; }
+.compact-titlebar #plugin-rail {
+  padding-block-start: 3px;
+  gap: 2px;
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+}
+.compact-titlebar #plugin-rail button { width: 36px; height: 34px; }
+.compact-titlebar #plugin-rail img { width: 22px; height: 22px; }
+.compact-titlebar #plugin-notes-scripts { font-size: 21px; }
+.compact-titlebar main { grid-template-rows: 38px minmax(0, 1fr); }
+.compact-titlebar #tabs {
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+  border-top: 1px solid var(--line);
+  background: var(--side);
+}
+.compact-titlebar .tab { height: 29px; border: 1px solid transparent; border-radius: 6px; }
+.compact-titlebar .tab.active { border-color: var(--line); background: var(--surface); }
+.compact-titlebar .tab-open { padding: 4px 7px; }
+.compact-titlebar .tab.active .tab-open { font-weight: 600; }
+.compact-titlebar .tab-close { margin-inline-end: 2px; padding: 3px 5px; }

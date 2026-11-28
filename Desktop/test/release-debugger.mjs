@@ -94,7 +94,7 @@ export async function testRelease(executable, directory, env, {
     };
     const targets = await stillRunning(waitFor('the workspace and editor windows', async () => {
       const pages = await pageTargets();
-      const shell = pages.find(page => page.url.startsWith('file:') && page.url.endsWith('/renderer/index.html'));
+      const shell = pages.find(page => page.url.startsWith('file:') && new URL(page.url).pathname.endsWith('/renderer/index.html'));
       const editor = pages.find(page => page.url.startsWith('http://127.0.0.1:') && new URL(page.url).searchParams.get('pmaster') === '1');
       if (shell?.webSocketDebuggerUrl && editor?.webSocketDebuggerUrl) return [shell, editor];
     }));
