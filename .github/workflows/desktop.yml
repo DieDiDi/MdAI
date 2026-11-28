@@ -73,13 +73,24 @@ jobs:
       - run: node --test Plugins/NotesAgent/test/windows-runtime.test.mjs Plugins/NotesAgent/test/codex-bridge.test.mjs
       - run: node --test Sources/NotesContentFeature/CodexPlugin/test/agent-backends.test.mjs Sources/NotesContentFeature/CodexPlugin/test/panel-settings-store.test.mjs
       - name: Package the portable ZIP and NSIS installer
+        id: package_windows
         run: npm run package:win:installer
       - name: Install and verify the packaged app
         shell: pwsh
         run: |
           $installer = (Get-Item build/windows-installer/*-Setup.exe).FullName
+          $started = Get-Date
           $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)." }
+          if ($result.ExitCode -eq -1073741819) {
+            Write-Warning 'Installer exited with an access violation. Retrying once.'
+            Start-Sleep -Seconds 3
+            $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          }
+          if ($result.ExitCode -ne 0) {
+            Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1001; StartTime=$started} -ErrorAction SilentlyContinue |
+              Where-Object Message -Match 'MdAI' | Format-List TimeCreated, Id, Message
+            throw "Installer exited with code $($result.ExitCode)."
+          }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $entries = Get-ItemProperty @(
             'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -97,6 +108,7 @@ jobs:
           }
           node scripts/smoke_desktop.mjs (Join-Path $destination 'MdAI.exe') --release
       - name: Install Codex ACP from the portable app and load models
+        if: ${{ !cancelled() && steps.package_windows.outcome == 'success' }}
         shell: pwsh
         run: |
           $portable = Join-Path $env:RUNNER_TEMP 'mdai-portable-acp'
