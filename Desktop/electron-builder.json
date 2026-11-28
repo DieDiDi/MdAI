@@ -1,0 +1,12 @@
+{
+  "appId": "com.vibecoding.projectmanage.MdAI",
+  "productName": "MdAI",
+  "directories": { "output": "build/windows-installer" },
+  "electronVersion": "41.10.6",
+  "win": { "target": "nsis", "icon": "Desktop/icon.ico" },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "artifactName": "MdAI-Windows-x64-${version}-Setup.${ext}"
+  }
+}

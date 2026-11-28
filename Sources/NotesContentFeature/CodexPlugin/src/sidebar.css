@@ -1,0 +1,344 @@
+.mdai-sidebar {
+  box-sizing: border-box;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--g-color-18, inherit);
+  background: var(--g-color-99, transparent);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mdai-sidebar button,
+.mdai-sidebar select,
+.mdai-sidebar textarea {
+  font: inherit;
+  color: inherit;
+}
+.mdai-sidebar button,
+.mdai-sidebar select {
+  padding: 3px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--g-color-80, #999);
+  background: var(--g-color-96, transparent);
+}
+.mdai-sidebar button:enabled { cursor: pointer; }
+.mdai-sidebar button:disabled { opacity: .55; }
+.mdai-sidebar button:enabled:hover { background: var(--g-color-90, #aaa3); }
+.mdai-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--g-color-86, #9995);
+  background: var(--g-color-98, transparent);
+}
+.mdai-connection,
+.mdai-meta { color: var(--g-color-40, inherit); font-size: 12px; }
+.mdai-connection {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+}
+.mdai-connection::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--g-color-65, #80838a);
+}
+.mdai-connection[data-state='online']::before { background: #3a936a; }
+.mdai-connection[data-state='connecting']::before { background: var(--g-color-accent, #3869bf); }
+.mdai-connection[data-state='offline']::before { background: #c85959; }
+.mdai-transcript {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 10px 12px;
+}
+.mdai-empty {
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 4px;
+  text-align: center;
+  color: var(--g-color-40, inherit);
+  font-size: 12px;
+}
+.mdai-empty strong { font-size: 14px; color: var(--g-color-18, inherit); }
+.mdai-empty-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  font-size: 18px;
+  color: var(--g-color-accent, #3869bf);
+  background: color-mix(in srgb, var(--g-color-accent, #3869bf) 12%, transparent);
+}
+.mdai-message,
+.mdai-commit {
+  box-sizing: border-box;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  background: var(--g-color-96, #8881);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.mdai-user {
+  margin-left: 14px;
+  background: color-mix(in srgb, var(--g-color-accent, #3869bf) 9%, var(--g-color-96, #8881));
+}
+.mdai-assistant { background: transparent; }
+.mdai-text,
+.mdai-sidebar pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mdai-commit,
+.mdai-progress { border: 1px solid var(--g-color-86, #9995); }
+.mdai-change { margin-top: 8px; }
+.mdai-change pre { padding: 5px 8px; margin: 4px 0 0; border-radius: 4px; }
+.mdai-del { background: #c6383820; border-left: 3px solid #c85959; }
+.mdai-add { background: #20864c20; border-left: 3px solid #358e61; }
+.mdai-progress,
+.mdai-error { padding: 6px 10px; margin: 0 12px 6px; border-radius: 5px; }
+.mdai-progress { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.mdai-progress strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mdai-progress span,
+.mdai-error { overflow-wrap: anywhere; }
+.mdai-error { background: #c6383820; }
+.mdai-sidebar summary { cursor: pointer; }
+.mdai-composer {
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--g-color-88);
+  background: var(--g-color-98);
+}
+.mdai-reference,
+.mdai-actions,
+.mdai-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mdai-reference,
+.mdai-actions { justify-content: space-between; }
+.mdai-filename,
+.mdai-selection-preview,
+.mdai-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mdai-filename {
+  flex: 1;
+  font-weight: 600;
+}
+.mdai-save,
+.mdai-target {
+  color: var(--g-color-40);
+  font-size: 11px;
+}
+.mdai-save {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.mdai-save::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mdai-save[data-save='saved']::before { background: #3a936a; }
+.mdai-save[data-save='pending']::before { background: #bf802e; }
+.mdai-save[data-save='failed']::before { background: #c85959; }
+.mdai-selection {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--g-color-89);
+  border-radius: 7px;
+  background: var(--g-color-95);
+}
+.mdai-selection details {
+  flex: 1;
+  min-width: 0;
+}
+.mdai-selection summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 4px 0 6px;
+  list-style: none;
+}
+.mdai-selection summary::-webkit-details-marker { display: none; }
+.mdai-selection summary::before {
+  content: '';
+  flex: 0 0 5px;
+  height: 5px;
+  border: solid var(--g-color-40);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.mdai-selection details[open] summary::before { transform: rotate(45deg); }
+.mdai-selection-label {
+  flex: none;
+  color: var(--g-color-26);
+  font-size: 11px;
+  font-weight: 600;
+}
+.mdai-selection-preview { color: var(--g-color-40); font-size: 12px; }
+.mdai-selection pre {
+  max-height: min(112px, 22vh);
+  overflow: auto;
+  margin: 4px 0 2px 6px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--g-color-99);
+  font-size: 12px;
+}
+.mdai-selection .mdai-remove-selection {
+  flex: 0 0 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--g-color-35);
+  font-size: 17px;
+  line-height: 1;
+}
+.mdai-input-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  border: 1px solid var(--g-color-82);
+  border-radius: 9px;
+  background: var(--g-color-100);
+}
+.mdai-input-box:focus-within {
+  border-color: var(--g-color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--g-color-accent) 15%, transparent);
+}
+.mdai-composer textarea {
+  box-sizing: border-box;
+  resize: vertical;
+  min-width: 0;
+  width: 100%;
+  min-height: 56px;
+  max-height: min(176px, 35vh);
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  outline: none;
+}
+.mdai-composer textarea::placeholder { color: var(--g-color-43); }
+.mdai-actions { padding: 5px 6px 6px; }
+.mdai-actions select {
+  flex: none;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 6px;
+  border-color: var(--g-color-88);
+  background: var(--g-color-96);
+  font-size: 12px;
+}
+.mdai-actions > button {
+  flex: none;
+  min-width: 58px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mdai-actions .mdai-send {
+  border-color: transparent;
+  background: var(--g-color-93);
+  color: var(--g-color-45);
+  opacity: 1;
+}
+.mdai-actions .mdai-send:enabled {
+  background: color-mix(in srgb, var(--g-color-accent) 80%, #094497);
+  color: #fff;
+}
+.mdai-actions .mdai-send:enabled:hover {
+  background: color-mix(in srgb, var(--g-color-accent) 65%, #094497);
+}
+.mdai-composer :is(button, select, summary):focus-visible {
+  outline: 2px solid var(--g-color-accent);
+  outline-offset: 1px;
+}
+
+.mdai-actions { position: relative; }
+.mdai-action-tools,
+.mdai-toolbar-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mdai-action-tools { flex: 1 1 auto; }
+
+.mdai-session-boundary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  color: var(--g-color-55);
+  font-size: 11px;
+}
+.mdai-session-boundary::before, .mdai-session-boundary::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--g-color-15);
+}
+
+.mdai-settings-mount {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.mdai-toolbar-actions .mdai-settings-button {
+  padding-inline: 7px;
+  font-size: 15px;
+}
+.mdai-thinking {
+  margin-bottom: 8px;
+  color: var(--g-color-40);
+  font-size: 0.9em;
+}
+.mdai-thinking summary { cursor: pointer; }
+.mdai-thinking .mdai-text { margin-top: 6px; }
+.mdai-usage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  color: var(--g-color-40);
+  font-size: 11px;
+}
+.mdai-usage meter { width: 60px; }

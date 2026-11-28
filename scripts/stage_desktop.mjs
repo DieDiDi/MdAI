@@ -1,0 +1,50 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+export const root = fileURLToPath(new URL('../', import.meta.url));
+export const editorSource = path.join(root, 'Vendor', 'YankNote');
+export const requireEditor = createRequire(path.join(editorSource, 'package.json'));
+export const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+export const editorVersion = JSON.parse(fs.readFileSync(path.join(editorSource, 'package.json'), 'utf8')).version;
+
+export async function stageDesktop(resources, { smoke = false } = {}) {
+  const asar = requireEditor('@electron/asar');
+  const archive = path.join(resources, 'app.asar');
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mdai-desktop-'));
+  try {
+    asar.extractAll(archive, temp);
+    const dist = path.join(temp, 'dist');
+    fs.rmSync(dist, { recursive: true, force: true });
+    fs.cpSync(path.join(editorSource, 'dist'), dist, { recursive: true });
+    const desktop = path.join(dist, 'main', 'desktop');
+    fs.mkdirSync(desktop);
+    for (const name of ['main.cjs', 'library.cjs', 'preload.cjs', 'renderer']) {
+      fs.cpSync(path.join(root, 'Desktop', name), path.join(desktop, name), { recursive: true });
+    }
+    fs.copyFileSync(path.join(root, 'Resources', 'AppIcon.png'), path.join(desktop, 'renderer', 'icon.png'));
+    if (smoke) fs.copyFileSync(path.join(root, 'Desktop', 'test', 'smoke.cjs'), path.join(desktop, 'smoke.cjs'));
+    const manifestPath = path.join(temp, 'package.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (manifest.version !== editorVersion) throw new Error(`Expected Yank Note ${editorVersion}, found ${manifest.version}`);
+    Object.assign(manifest, {
+      name: 'mdai', productName: 'MdAI', version, description: 'Local Markdown notebook',
+      main: `dist/main/desktop/${smoke ? 'smoke' : 'main'}.cjs`, license: 'AGPL-3.0-or-later',
+    });
+    delete manifest.author;
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    fs.rmSync(archive);
+    fs.rmSync(`${archive}.unpacked`, { recursive: true, force: true });
+    await asar.createPackageWithOptions(temp, archive, {
+      unpack: '**/*.node',
+      unpackDir: '{bin,help,dist/main/resources,node_modules/fsevents,node_modules/node-pty,node_modules/@vscode/ripgrep}',
+    });
+    fs.rmSync(path.join(resources, 'app-update.yml'), { force: true });
+    fs.copyFileSync(path.join(root, 'LICENSE'), path.join(resources, 'MdAI-LICENSE.txt'));
+    fs.copyFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(resources, 'THIRD_PARTY_NOTICES.md'));
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}

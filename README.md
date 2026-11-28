@@ -1,0 +1,46 @@
+# MdAI
+
+MdAI 是一款本地 Markdown 笔记应用。把已有文件或文件夹加入笔记库，用分类和标签页组织笔记。支持源码、预览和并排编辑，保存时写回原文件。
+
+| 平台 | 支持范围 | 构建产物 |
+| --- | --- | --- |
+| macOS | macOS 14 及以上，Apple Silicon 或 Intel。原生窗口、笔记管理、脚本和 Agent 插件。 | `build/MdAI.app`、`build/MdAI-macOS-<arch>.zip` |
+| Windows | Windows x64。Markdown 导入、分类、搜索、标签页和三种编辑视图。脚本和 Agent 侧栏仍由 macOS 版提供。 | `build/MdAI-Windows-x64-1.0.0.zip`、`build/windows-installer/MdAI-Windows-x64-1.0.0-Setup.exe` |
+
+Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。两个平台可打开同一批 Markdown 文件，分类和文件入口目前分别保存在本机索引中。
+
+## 从源码构建
+
+两个平台都需要 Node.js 24 或更新版本。先在仓库根目录安装编辑器构建依赖。
+
+```sh
+npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
+```
+
+### macOS
+
+需要 Xcode 或 Command Line Tools，以及和本机架构匹配的 [Yank Note 3.93.1](https://github.com/purocean/yn/releases/tag/v3.93.1)。构建从该版本获取 Electron 和原生组件，并重新构建本仓库中的编辑器源码。安装在其他位置时设置 `YANK_NOTE_RUNTIME`，需要手工选择 SDK 时向 `make` 传入 `SDK_PATH`。
+
+```sh
+npm ci --prefix Plugins/NotesAgent
+make test
+make package-mac
+open build/MdAI.app
+```
+
+笔记 Agent 插件使用本机安装的 Node.js 和相应的命令行 Agent。
+
+### Windows x64
+
+下面的便携包命令可在 macOS 或 Windows 上运行。打包时会下载固定版本的官方 Windows 运行环境，校验 SHA-256，并用本仓库构建的编辑器与 MdAI 桌面入口重新打包。
+
+```sh
+npm test
+npm run package:win
+```
+
+在 macOS 或 Windows 上使用 `npm run package:win:installer` 可同时生成 `build/windows-installer/` 下的 NSIS 安装包。macOS 构建使用本地临时签名，Windows 构建默认生成未签名产物。发布签名需使用项目发行者自己的证书。
+
+## 许可证
+
+项目许可证为 [AGPL-3.0-or-later](LICENSE)。Yank Note、Zotero Agent 等组件的上游许可证和版权声明见 [第三方代码声明](THIRD_PARTY_NOTICES.md)。

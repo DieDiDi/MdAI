@@ -1,0 +1,26 @@
+{
+  "id": "notes-agent",
+  "name": "笔记 Agent",
+  "apiVersion": 1,
+  "slot": "notes.sidebar.left",
+  "icon": "sparkles",
+  "iconAsset": "vendor/zotero-agent/logo.svg",
+  "iconAssetDark": "web/rail-icon-dark.svg",
+  "preferredWidth": 380,
+  "entry": "/",
+  "service": {
+    "runtime": "node",
+    "entry": "server.mjs"
+  },
+  "permissions": ["notes.readActive", "notes.readSelection", "notes.replaceSelection"],
+  "packageFiles": [
+    "server.mjs",
+    "runtime",
+    "web",
+    "dist/bundle.js",
+    "vendor/zotero-agent",
+    "package.json",
+    "build.mjs",
+    "README.md"
+  ]
+}

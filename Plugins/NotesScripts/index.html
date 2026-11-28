@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>笔记脚本</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="commands.js" defer></script>
+  <script src="plugin.js" defer></script>
+</head>
+<body>
+  <main class="panel">
+    <div class="toolbar" role="group" aria-label="笔记脚本工具">
+      <button id="toggle-create" class="icon-button new-note-button" type="button"
+              title="新建 Markdown" aria-label="新建 Markdown" aria-controls="create-note" aria-expanded="false">
+        <span class="plus-icon" aria-hidden="true"></span>
+      </button>
+      <button id="choose-directory" class="icon-button directory-button" type="button"
+              title="选择工作目录" aria-label="选择工作目录">
+        <span class="folder-icon" aria-hidden="true"></span>
+      </button>
+    </div>
+    <form id="create-note" class="create-form" hidden>
+      <input id="note-title" name="title" aria-label="文档名称" placeholder="文档名称" autocomplete="off" required>
+      <button id="create-button" class="create-button" type="submit">新建</button>
+    </form>
+    <section class="format-section" aria-labelledby="text-format-label">
+      <h2 id="text-format-label">文字</h2>
+      <div id="text-commands" class="script-list" role="group" aria-label="文字样式"></div>
+      <div class="palette">
+        <div id="text-color-label" class="option-label">文字颜色</div>
+        <div id="text-colors" class="swatch-list" role="group" aria-labelledby="text-color-label"></div>
+      </div>
+      <div class="palette">
+        <div id="highlight-color-label" class="option-label">高亮</div>
+        <div id="highlight-colors" class="swatch-list" role="group" aria-labelledby="highlight-color-label"></div>
+      </div>
+    </section>
+    <section class="format-section" aria-labelledby="font-size-label">
+      <div class="size-heading">
+        <h2 id="font-size-label">字号</h2>
+        <button id="apply-font-size" class="size-value" type="button" title="应用当前字号" disabled>
+          <span id="font-size-value"></span>
+        </button>
+      </div>
+      <input id="font-size-input" class="size-slider" type="range" step="1" aria-labelledby="font-size-label" disabled>
+    </section>
+    <section class="format-section" aria-labelledby="block-format-label">
+      <h2 id="block-format-label">段落</h2>
+      <div id="block-commands" class="script-list" role="group" aria-labelledby="block-format-label"></div>
+    </section>
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+  </main>
+</body>
+</html>

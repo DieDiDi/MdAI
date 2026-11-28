@@ -1,0 +1,11 @@
+{
+  "id": "notes-scripts",
+  "name": "笔记脚本",
+  "apiVersion": 1,
+  "slot": "notes.sidebar.right",
+  "icon": "curlybraces",
+  "preferredWidth": 225,
+  "entry": "index.html",
+  "permissions": ["notes.create", "notes.readSelection", "notes.replaceSelection"],
+  "packageFiles": ["index.html", "styles.css", "commands.js", "plugin.js"]
+}

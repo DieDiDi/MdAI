@@ -1,0 +1,19 @@
+{
+  "name": "pmaster-notes-agent",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "katex": "^0.19.0",
+    "marked": "^18.0.14"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

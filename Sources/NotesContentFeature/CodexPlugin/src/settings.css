@@ -1,0 +1,112 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Setting controls and card layout from Zotero Agent plugin/src/ui/styles.ts and styles-look.ts. */
+
+.mdai-settings-page {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.mdai-settings-page .vw__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--rule);
+}
+.mdai-settings-page .vw__t { margin: 0; font-size: var(--fs-4); }
+.mdai-settings-page .vw__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s2) var(--s4) var(--s4);
+  overscroll-behavior: contain;
+}
+.mdai-settings-page .set > .sec { scroll-margin-top: var(--s2); }
+.mdai-settings-page select.input,
+.mdai-settings-page input.input { color: var(--ink); background: var(--paper-raised); }
+.mdai-settings-page .set__saved { z-index: 2; }
+.mdai-settings-page .set__saved .set__error { background: var(--danger); color: #fff; }
+.mdai-settings-page .keyrow__f input { width: auto; }
+.mdai-settings-page .row__ctl .select { min-width: min(100%, 125px); }
+.mdai-settings-page .swrow__t { color: var(--ink); }
+
+.mdai-settings-page .seg { display: inline-flex; flex-wrap: wrap; padding: 2px; background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: var(--pill); max-width: 100%; }
+.mdai-settings-page .seg__opt { height: var(--h-sm); padding: 0 var(--s3); background: transparent; border: 0; border-radius: var(--pill); font-size: var(--fs-2); color: var(--ink-muted); transition: background var(--ease), color var(--ease); }
+.mdai-settings-page .seg__opt:hover:not(.seg__opt--on):not(:disabled) { color: var(--ink); background: var(--tint-hover); }
+.mdai-settings-page .seg__opt--on { background: var(--paper-raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .seg__opt--on { background: var(--rule); }
+.mdai-settings-page .seg__opt:disabled { opacity: 0.5; }
+
+.mdai-settings-page .keyrow { display: grid; gap: var(--s1); }
+.mdai-settings-page .keyrow__f { display: flex; gap: var(--s2); } .mdai-settings-page .keyrow__f .input { flex: 1; min-width: 0; }
+.mdai-settings-page .keyrow__s { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-2); }
+.mdai-settings-page .keyrow__ok { display: inline-flex; align-items: center; gap: var(--s1); color: var(--ok); }
+.mdai-settings-page .radios { display: grid; gap: 2px; }
+.mdai-settings-page .radio { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; padding: var(--s2); border: 0; border-radius: var(--r1); background: none; text-align: left; transition: background var(--ease); }
+.mdai-settings-page .radio:hover { background: var(--tint-hover); }
+.mdai-settings-page .radio__dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--rule-strong); border-radius: 50%; }
+.mdai-settings-page .radio--on .radio__dot { border-color: var(--ink); background: var(--ink); box-shadow: inset 0 0 0 3px var(--paper); }
+.mdai-settings-page .radio__tx { display: flex; flex-direction: column; min-width: 0; } .mdai-settings-page .radio__d { font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.4; }
+.mdai-settings-page .pe { display: grid; gap: var(--s2); padding: var(--s3); margin-bottom: var(--s2); border: 1px solid var(--rule); border-radius: var(--r2); background: var(--paper-raised); }
+.mdai-settings-page .fields { display: grid; gap: var(--s4); margin-top: var(--s3); }
+.mdai-settings-page .field { display: grid; gap: var(--s2); }
+.mdai-settings-page .field__l { font-weight: 500; }
+.mdai-settings-page .select { position: relative; }
+.mdai-settings-page .select select { appearance: none; padding-right: var(--s5); cursor: pointer; }
+.mdai-settings-page .select::after { content: ""; position: absolute; right: var(--s3); top: 50%; width: 6px; height: 6px; margin-top: -5px; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted); transform: rotate(45deg); pointer-events: none; }
+.mdai-settings-page .swrow { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: var(--h-row); padding: var(--s2) 0; cursor: pointer; }
+.mdai-settings-page .swrow + .swrow { border-top: 1px solid var(--rule); }
+/* A field group that follows the switches (the title-source dropdown) gets the same divider above it. */
+.mdai-settings-page .swrow + .fields { margin-top: 0; padding-top: var(--s3); border-top: 1px solid var(--rule); }
+.mdai-settings-page .swrow__tx { display: flex; flex-direction: column; min-width: 0; }
+.mdai-settings-page .swrow__d { font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.4; }
+.mdai-settings-page .switch { position: relative; flex: none; width: 32px; height: 20px; }
+.mdai-settings-page .switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mdai-settings-page .switch__track { position: absolute; inset: 0; border-radius: var(--pill); background: var(--paper-sunk); border: 1px solid var(--rule-strong); transition: background var(--ease), border-color var(--ease); }
+.mdai-settings-page .switch__thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink-muted); transition: transform var(--ease), background var(--ease); }
+.mdai-settings-page .swrow:hover .switch__track { border-color: var(--ink-muted); }
+.mdai-settings-page .switch input:checked + .switch__track { background: var(--ink); border-color: var(--ink); }
+.mdai-settings-page .switch input:checked + .switch__track .switch__thumb { transform: translateX(12px); background: var(--paper); }
+.mdai-settings-page .switch input:focus-visible + .switch__track { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mdai-settings-page .sk-group { display: grid; gap: var(--s3); margin-top: var(--s3); }
+.mdai-settings-page .sk-group .sk { margin: 0; } .mdai-settings-page .sk--field { height: var(--h-md); } .mdai-settings-page .sk--block { height: 96px; }
+.mdai-settings-page .inlineerr { display: flex; align-items: flex-start; gap: var(--s3); margin-top: var(--s3); padding: var(--s3); border: 1px solid var(--rule-strong); border-radius: var(--r2); background: var(--paper-raised); box-shadow: inset 2px 0 0 var(--danger); }
+.mdai-settings-page .inlineerr > svg { width: 16px; height: 16px; margin-top: 2px; color: var(--danger); }
+.mdai-settings-page .inlineerr__tx { flex: 1; min-width: 0; } .mdai-settings-page .inlineerr__t { font-weight: 500; } .mdai-settings-page .inlineerr__d { font-size: var(--fs-2); color: var(--ink-muted); overflow-wrap: anywhere; }
+.mdai-settings-page .datarow { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); }
+.mdai-settings-page .confirm { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); min-height: var(--h-sm); }
+.mdai-settings-page .confirm__q { font-size: var(--fs-2); } .mdai-settings-page .confirm__msg { font-size: var(--fs-2); color: var(--ink-muted); }
+
+.mdai-settings-page .about { display: grid; gap: var(--s1); margin: var(--s3) 0 0; font-size: var(--fs-2); color: var(--ink-muted); }
+.mdai-settings-page .keys { display: grid; grid-template-columns: 1fr auto; gap: var(--s2) var(--s3); align-items: center; margin: 0; font-size: var(--fs-2); }
+.mdai-settings-page .keys dt { color: var(--ink-muted); } .mdai-settings-page .keys dd { margin: 0; text-align: right; }
+.mdai-settings-page .set__saved { position: sticky; bottom: var(--s3); height: 0; display: flex; justify-content: center; overflow: visible; pointer-events: none; }
+.mdai-settings-page .set__saved span { align-self: flex-end; padding: var(--s1) var(--s3); border-radius: var(--pill); background: var(--ink); color: var(--paper); font-size: var(--fs-2); box-shadow: var(--shadow); }
+.mdai-settings-page .set__saved span:empty { display: none; }
+
+.mdai-settings-page .set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding-top: var(--s2); }
+.mdai-settings-page .sec { min-width: 0; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper-raised); }
+.mdai-settings-page .sec__head { padding: var(--s3) var(--s4) 0; }
+.mdai-settings-page .sec__t { font-size: var(--fs-4); line-height: 1.35; }
+.mdai-settings-page .sec__d { margin: 2px 0 0; font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.45; }
+.mdai-settings-page .sec__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; padding: var(--s3) var(--s4) var(--s4); }
+.mdai-settings-page .sec__body > .swrow, .mdai-settings-page .sec__body > .row { margin: calc(-1 * var(--s3) / 2) 0; }
+.mdai-settings-page .sec__body > :is(.swrow, .row) + :is(.swrow, .row) { border-top: 1px solid var(--rule); }
+.mdai-sidebar[data-glass="on"] .mdai-settings-page .sec__body > :is(.swrow, .row) + :is(.swrow, .row) { border-top-color: var(--glass-line); }
+.mdai-settings-page .sec__body > .fields { margin: 0; padding-top: var(--s3); border-top: 1px solid var(--rule); }
+.mdai-sidebar[data-glass="on"] .mdai-settings-page .sec__body > .fields { border-top-color: var(--glass-line); }
+.mdai-settings-page .sec__body > .about { margin: 0; }
+.mdai-settings-page .sec__hint { margin: 0; font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.mdai-settings-page .sec__sub { display: grid; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--rule); }
+.mdai-sidebar[data-glass="on"] .mdai-settings-page .sec__sub { border-top-color: var(--glass-line); }
+.mdai-settings-page .sec__subt { font-weight: 500; }
+.mdai-settings-page .row { display: grid; gap: var(--s1); padding: var(--s2) 0; min-width: 0; }
+.mdai-settings-page .row__main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); min-width: 0; }
+.mdai-settings-page .row__l { font-weight: 500; }
+.mdai-settings-page .row__v { margin-left: auto; font-size: var(--fs-2); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.mdai-settings-page .row__ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+.mdai-settings-page .row__hint { margin: 0; font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.45; }
+.mdai-settings-page .row input[type="range"] { width: 100%; margin: var(--s1) 0 0; accent-color: var(--accent); cursor: pointer; }

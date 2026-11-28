@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>MdAI</title>
+  <link rel="stylesheet" href="./workspace.css">
+  <script src="./workspace.js" defer></script>
+</head>
+<body>
+  <aside id="sidebar" aria-label="笔记库">
+    <div class="brand"><img src="./icon.png" alt="" width="34" height="34"><strong>MdAI</strong></div>
+    <div class="actions">
+      <button id="new-note" type="button">新建笔记</button>
+      <details id="add-menu">
+        <summary aria-label="添加到笔记库" title="添加到笔记库">＋</summary>
+        <div class="menu">
+          <button id="import-files" type="button">添加文件</button>
+          <button id="import-folder" type="button">添加文件夹</button>
+          <button id="add-category" type="button">新建分类</button>
+        </div>
+      </details>
+    </div>
+    <label class="search"><input id="filter" type="search" placeholder="筛选笔记" aria-label="筛选笔记"></label>
+    <nav id="library" aria-label="文件和分类"></nav>
+    <div id="collection-actions" class="collection-actions" hidden>
+      <button id="rename-category" type="button">重命名</button>
+      <button id="remove-category" type="button">移除分类</button>
+    </div>
+  </aside>
+  <main>
+    <div id="tabs" role="tablist" aria-label="打开的笔记"></div>
+    <div class="toolbar">
+      <div id="location" aria-live="polite">笔记工作区</div>
+      <div class="modes" aria-label="编辑模式">
+        <button data-mode="source" type="button">源码</button>
+        <button data-mode="preview" type="button">预览</button>
+        <button data-mode="split" type="button">并排</button>
+      </div>
+      <button id="save-note" type="button">保存</button>
+      <details id="note-menu">
+        <summary aria-label="当前文件操作" title="当前文件操作">⋯</summary>
+        <div class="menu note-menu">
+          <button id="move-note" type="button">移动到分类</button>
+          <button id="reveal-note" type="button">显示原文件</button>
+          <button id="remove-note" type="button">移除文件入口</button>
+        </div>
+      </details>
+    </div>
+    <div id="empty" class="empty">
+      <img src="./icon.png" alt="" width="64" height="64">
+      <h1>打开一篇笔记</h1>
+      <p>从左侧选择笔记，或将 Markdown 文件拖入笔记库。</p>
+      <button id="empty-import" type="button">添加文件</button>
+    </div>
+    <output id="status" aria-live="polite" hidden></output>
+  </main>
+  <dialog id="category-dialog">
+    <form method="dialog">
+      <h2 id="category-title"></h2>
+      <label for="category-name">分类名称</label>
+      <input id="category-name" required maxlength="80" autocomplete="off">
+      <div class="dialog-actions"><button value="cancel" formnovalidate>取消</button><button value="save" class="primary">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="move-dialog">
+    <form method="dialog">
+      <h2>移动到分类</h2>
+      <label for="move-target">目标分类</label>
+      <select id="move-target"></select>
+      <div class="dialog-actions"><button value="cancel">取消</button><button value="save" class="primary">移动</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div class="dialog-actions"><button value="cancel" autofocus>取消</button><button value="save" class="primary">移除</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

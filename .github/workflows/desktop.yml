@@ -1,0 +1,78 @@
+name: Desktop builds
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+            sha256: a2c07a917bd42dc5d350c6553396f66216147149e8741fe438fe851469a562d6
+          - runner: macos-26-intel
+            arch: x64
+            sha256: 146caa5ba7da03813b271696a909ea8bd0e10e31b8f5a193268b5521e81e552f
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            Vendor/YankNote/package-lock.json
+            Plugins/NotesAgent/package-lock.json
+      - run: npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
+      - run: npm ci --prefix Plugins/NotesAgent
+      - name: Download the matching Yank Note runtime
+        env:
+          YN_ARCH: ${{ matrix.arch }}
+          YN_SHA256: ${{ matrix.sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/yank-note.zip"
+          curl --fail --location --retry 3 --output "$archive" "https://github.com/purocean/yn/releases/download/v3.93.1/Yank-Note-mac-$YN_ARCH-3.93.1.zip"
+          echo "$YN_SHA256  $archive" | shasum -a 256 -c
+          ditto -x -k "$archive" "$RUNNER_TEMP/yank-note"
+          echo "YANK_NOTE_RUNTIME=$RUNNER_TEMP/yank-note/Yank Note.app" >> "$GITHUB_ENV"
+      - run: make test
+      - run: make package-mac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MdAI-macOS-${{ matrix.arch }}
+          path: build/MdAI-macOS-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Vendor/YankNote/package-lock.json
+      - run: npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
+      - run: npm test
+      - run: npm run package:win -- --smoke
+      - run: npm run package:win:installer -- --skip-editor-build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MdAI-Windows-x64
+          path: |
+            build/MdAI-Windows-x64-*.zip
+            build/windows-installer/*-Setup.exe
+          if-no-files-found: error
+          compression-level: 0

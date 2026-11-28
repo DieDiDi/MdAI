@@ -1,0 +1,120 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Skills layout and controls adapted from Zotero Agent plugin/src/ui/styles-skills.ts, styles.ts, and styles-look.ts. */
+
+.mdai-skills-surface {
+  --paper: var(--g-color-99, #fff);
+  --paper-raised: var(--g-color-98, #fcfcfc);
+  --paper-sunk: var(--g-color-94, #eee);
+  --ink: var(--g-color-18, #303238);
+  --ink-muted: var(--g-color-40, #61636b);
+  --ink-faint: var(--g-color-57, #74767c);
+  --rule: var(--g-color-89, #dce0e6);
+  --rule-strong: var(--g-color-80, #c9cdd3);
+  --danger: #c85959;
+  --warn: #bf802e;
+  --ok: #3a936a;
+  --focus: var(--g-color-accent, #3869bf);
+  --r0: 3px; --r1: 6px; --r2: 9px; --pill: 999px;
+  --s1: 4px; --s2: 6px; --s3: 9px; --s4: 12px; --s5: 16px;
+  --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 15px;
+  --h-sm: 26px; --h-md: 32px; --h-row: 34px;
+  --ease: 120ms ease;
+  --mono: ui-monospace, Menlo, monospace;
+  --tint-hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --tint-on: color-mix(in srgb, var(--ink) 10%, transparent);
+  --shadow: 0 8px 20px #14182122;
+}
+.mdai-skills-manager { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 12px 14px; }
+.mdai-slash-mount { display: contents; }
+.mdai-input-box { position: relative; }
+.mdai-skills-surface .input { box-sizing: border-box; min-width: 0; }
+.mdai-skills-surface .btn svg, .mdai-skills-surface .iconbtn svg { width: 14px; height: 14px; flex: none; }
+.mdai-skills-surface .pop__ic svg { display: block; }
+.mdai-skills-surface .switch.switch--sm input:checked + .switch__track .switch__thumb { transform: translateX(12px); }
+.mdai-skills-surface :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mdai-skills-surface .imp__pre { color: var(--ink); background: var(--paper-sunk); }
+@keyframes zmc-fade { from { opacity: 0; } }
+
+.mdai-skills-surface h1, .mdai-skills-surface h2, .mdai-skills-surface h3 { margin: 0; font-weight: 600; }
+.mdai-skills-surface .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mdai-skills-surface .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: var(--h-md); padding: 0 var(--s4);
+  background: transparent; color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--pill);
+  font-size: var(--fs-3); white-space: nowrap; transition: background var(--ease), border-color var(--ease), color var(--ease);
+}
+
+.mdai-skills-surface .btn:hover:not(:disabled) { background: var(--tint-hover); border-color: var(--ink-muted); }
+.mdai-skills-surface .btn:disabled { opacity: 0.5; }
+.mdai-skills-surface .btn--sm { height: var(--h-sm); padding: 0 var(--s3); font-size: var(--fs-2); }
+.mdai-skills-surface .btn--solid { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.mdai-skills-surface .btn--solid:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 82%, var(--paper)); border-color: transparent; }
+.mdai-skills-surface .btn--quiet, .mdai-skills-surface .btn--quiet-danger { border-color: transparent; color: var(--ink-muted); padding-inline: var(--s3); }
+.mdai-skills-surface .btn--quiet:hover:not(:disabled) { color: var(--ink); background: var(--tint-hover); border-color: transparent; }
+.mdai-skills-surface .btn--quiet-danger:hover:not(:disabled) { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); border-color: transparent; }
+.mdai-skills-surface .btn--danger { background: var(--danger); border-color: var(--danger); color: var(--paper-raised); }
+.mdai-skills-surface .btn--danger:hover:not(:disabled) { border-color: var(--danger); filter: brightness(1.08); }
+.mdai-skills-surface .iconbtn {
+  flex: none; width: var(--h-md); height: var(--h-md); display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: 1px solid transparent; border-radius: var(--r1); background: transparent; color: var(--ink-muted);
+  transition: color var(--ease), background var(--ease), border-color var(--ease);
+}
+
+.mdai-skills-surface .iconbtn:hover:not(:disabled) { color: var(--ink); background: var(--tint-hover); }
+.mdai-skills-surface .iconbtn:disabled { opacity: 0.4; }
+.mdai-skills-surface .iconbtn[aria-pressed="true"] { color: var(--ink); background: var(--tint-on); }
+.mdai-skills-surface .iconbtn--sm { width: var(--h-sm); height: var(--h-sm); }
+.mdai-skills-surface .lnk { display: inline-flex; align-items: center; gap: var(--s1); height: var(--h-sm); padding: 0 var(--s2); border: 0; border-radius: var(--pill); background: none; color: var(--ink-muted); font-size: var(--fs-2); transition: background var(--ease), color var(--ease); }
+.mdai-skills-surface .lnk:hover { background: var(--tint-hover); color: var(--ink); }
+
+.mdai-skills-surface .eyebrow, .mdai-skills-surface .hist__group { font-size: var(--fs-1); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.mdai-skills-surface kbd { display: inline-block; padding: 0 var(--s2); border: 1px solid var(--rule); border-radius: var(--r0); background: var(--paper-raised); font: var(--fs-1)/18px var(--mono); color: var(--ink-muted); white-space: nowrap; }
+.mdai-skills-surface .input { width: 100%; height: var(--h-md); padding: 0 var(--s3); background: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: var(--r1); font-size: var(--fs-3); transition: border-color var(--ease), box-shadow var(--ease); }
+.mdai-skills-surface .input--sm { height: var(--h-sm); padding: 0 var(--s2); font-size: var(--fs-2); }
+.mdai-skills-surface .input:hover:not(:disabled) { border-color: var(--ink-faint); }
+.mdai-skills-surface .input:focus { border-color: var(--ink-muted); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent); }
+.mdai-skills-surface textarea.input { height: auto; padding: var(--s2) var(--s3); resize: vertical; line-height: 1.5; }
+.mdai-skills-surface .sk { height: 44px; margin: var(--s2) 0; border-radius: var(--r1); background: var(--paper-sunk); }
+.mdai-skills-surface :is(.pop, .menu) { position: absolute; left: 0; right: 0; bottom: calc(100% + var(--s2)); z-index: 30; background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r2); box-shadow: var(--shadow); animation: zmc-fade 120ms ease; }
+.mdai-skills-surface .pop { display: flex; flex-direction: column; max-height: min(320px, 60cqh); overflow: hidden; }
+.mdai-skills-surface .pop__list { list-style: none; margin: 0; padding: var(--s1); overflow-y: auto; min-height: 0; } .mdai-skills-surface .pop__list:empty { display: none; }
+.mdai-skills-surface .pop__i { display: flex; align-items: center; gap: var(--s3); min-height: 40px; padding: var(--s1) var(--s2); border-radius: var(--r1); cursor: pointer; }
+.mdai-skills-surface .pop__i--on { background: var(--tint-on); }
+.mdai-skills-surface .pop__ic { flex: none; display: grid; color: var(--ink-muted); }
+.mdai-skills-surface .pop__tx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.mdai-skills-surface :is(.pop__t, .pop__s) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdai-skills-surface .pop__s { font-size: var(--fs-1); color: var(--ink-muted); }
+.mdai-skills-surface .pop__status { padding: var(--s3); font-size: var(--fs-2); color: var(--ink-muted); } .mdai-skills-surface .pop__status:empty { display: none; }
+.mdai-skills-surface .pop__status--bad { color: var(--danger); }
+.mdai-skills-surface .pe { display: grid; gap: var(--s2); padding: var(--s3); margin-bottom: var(--s2); border: 1px solid var(--rule); border-radius: var(--r2); background: var(--paper-raised); }
+.mdai-skills-surface .field { display: grid; gap: var(--s2); }
+.mdai-skills-surface .field__l { font-weight: 500; }
+.mdai-skills-surface .switch { position: relative; flex: none; width: 32px; height: 20px; }
+.mdai-skills-surface .switch input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mdai-skills-surface .switch__track { position: absolute; inset: 0; border-radius: var(--pill); background: var(--paper-sunk); border: 1px solid var(--rule-strong); transition: background var(--ease), border-color var(--ease); }
+.mdai-skills-surface .switch__thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink-muted); transition: transform var(--ease), background var(--ease); }
+.mdai-skills-surface .swrow:hover .switch__track { border-color: var(--ink-muted); }
+.mdai-skills-surface .switch input:checked + .switch__track { background: var(--ink); border-color: var(--ink); }
+.mdai-skills-surface .switch input:checked + .switch__track .switch__thumb { transform: translateX(12px); background: var(--paper); }
+.mdai-skills-surface .switch input:focus-visible + .switch__track { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mdai-skills-surface .sk-group { display: grid; gap: var(--s3); margin-top: var(--s3); }
+.mdai-skills-surface .sk-group .sk { margin: 0; } .mdai-skills-surface .sk--field { height: var(--h-md); } .mdai-skills-surface .sk--block { height: 96px; }
+.mdai-skills-surface .inlineerr { display: flex; align-items: flex-start; gap: var(--s3); margin-top: var(--s3); padding: var(--s3); border: 1px solid var(--rule-strong); border-radius: var(--r2); background: var(--paper-raised); box-shadow: inset 2px 0 0 var(--danger); }
+.mdai-skills-surface .inlineerr > svg { width: 16px; height: 16px; margin-top: 2px; color: var(--danger); }
+.mdai-skills-surface .inlineerr__tx { flex: 1; min-width: 0; } .mdai-skills-surface .inlineerr__t { font-weight: 500; } .mdai-skills-surface .inlineerr__d { font-size: var(--fs-2); color: var(--ink-muted); overflow-wrap: anywhere; }
+.mdai-skills-surface .sec { min-width: 0; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper-raised); }
+.mdai-skills-surface .sec__head { padding: var(--s3) var(--s4) 0; }
+.mdai-skills-surface .sec__t { font-size: var(--fs-4); line-height: 1.35; }
+.mdai-skills-surface .sec__d { margin: 2px 0 0; font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.45; }
+.mdai-skills-surface .sec__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; padding: var(--s3) var(--s4) var(--s4); }
+.mdai-skills-surface .sec__hint { margin: 0; font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.5; overflow-wrap: anywhere; }
+
+/
+
+.mdai-skills-surface .imp__files { display: grid; gap: var(--s1); }
+.mdai-skills-surface .imp__list { list-style: none; margin: 0 0 var(--s2); padding: 0; display: grid; gap: 3px; font-size: var(--fs-2); }
+.mdai-skills-surface .imp__list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); min-width: 0; }
+.mdai-skills-surface .imp__list svg { width: 12px; height: 12px; align-self: center; color: var(--ok); }
+.mdai-skills-surface .imp__list--skip svg { color: var(--ink-faint); }
+.mdai-skills-surface .imp__f { min-width: 0; font: var(--fs-1)/1.5 var(--mono); overflow-wrap: anywhere; }
+.mdai-skills-surface .imp__list--skip .imp__f { color: var(--ink-muted); }
+.mdai-skills-surface .imp__why { margin-left: auto; color: var(--ink-faint); font-size: var(--fs-1); }

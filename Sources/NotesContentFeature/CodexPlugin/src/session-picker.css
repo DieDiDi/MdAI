@@ -1,0 +1,120 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Adapted from Zotero Agent plugin/src/ui/styles.ts. See THIRD_PARTY_NOTICES.md. */
+
+.mdai-actions {
+  --ink: var(--g-color-18);
+  --ink-muted: var(--g-color-40);
+  --ink-faint: var(--g-color-49);
+  --paper-raised: var(--g-color-100);
+  --paper-sunk: var(--g-color-95);
+  --tint-hover: var(--g-color-94);
+  --rule: var(--g-color-86);
+  --rule-strong: var(--g-color-72);
+  --ok: #3a936a;
+  --danger: #c85959;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --h-chip: 24px;
+  --h-sm: 28px;
+  --h-row: 34px;
+  --fs-1: 11px;
+  --fs-2: 12px;
+  --fs-3: 13px;
+  --r1: 6px;
+  --r2: 12px;
+  --pill: 999px;
+  --ease: 110ms ease;
+}
+.mdai-picker-trigger-shell { display: flex; min-width: 0; }
+.mdai-actions .mdd {
+  position: absolute;
+  box-sizing: border-box;
+  z-index: 30;
+  bottom: calc(100% + 4px);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .15);
+}
+.mdai-actions .mdd [hidden] { display: none !important; }
+.mdai-actions .mdd button:not(:disabled) { cursor: pointer; }
+.mdai-actions .mdd .btn--sm { min-height: 24px; padding: 2px 7px; font-size: var(--fs-1); }
+.mdai-actions .mdd .btn--solid { background: var(--g-color-accent); border-color: transparent; color: #fff; }
+.mdai-actions .mdd .eff__track:focus-visible, .mdai-actions .mdd .mdd__agent:focus-visible {
+  outline-offset: -2px;
+  outline: 2px solid var(--g-color-accent);
+}
+.mdai-actions :is(.pick__chev, .menu__check svg) { flex: none; width: 14px; height: 14px; }
+
+.mdai-actions .pick { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; height: var(--h-sm); padding: 0 var(--s2); border: 1px solid transparent; border-radius: var(--pill); background: none; color: var(--ink-muted); font-size: var(--fs-2); white-space: nowrap; transition: background var(--ease), color var(--ease), border-color var(--ease); }
+.mdai-actions .pick:hover, .mdai-actions .pick[aria-expanded="true"] { background: var(--tint-hover); color: var(--ink); }
+.mdai-actions .pick__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.mdai-actions .pick .pick__chev { width: 12px; height: 12px; color: var(--ink-faint); }
+.mdai-actions .pick__e { flex: none; color: var(--ink-faint); }
+.mdai-actions .pick--model { gap: 6px; }
+
+/* the model dropdown: the agents as a segmented row, the models, then the effort row */
+.mdai-actions .mdd { left: 0; right: auto; width: min(312px, 100%); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.mdai-actions :is(.mdd__agents, .mdd__note, .mdd__eff, .mdd__search) { flex: none; }
+/* only the model list scrolls: the agents, a search field and the effort row stay put */
+.mdai-actions :is(.mdd__body, .mdd__mods) { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
+.mdai-actions :is(.mdd__body:has(.mdd__mods--long), .mdd__mods--long) { flex: 1 1 auto; }
+.mdai-actions .mdd__agents { display: flex; gap: 2px; margin: var(--s2) var(--s2) var(--s1); padding: 2px; border-radius: var(--pill); background: var(--paper-sunk); }
+.mdai-actions .mdd__agent { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--h-chip); padding: 0 var(--s2); border: 0; border-radius: var(--pill); background: none; color: var(--ink-muted); font-size: var(--fs-2); white-space: nowrap; transition: background var(--ease), color var(--ease); }
+.mdai-actions .mdd__agent:hover:not(.mdd__agent--on) { color: var(--ink); background: var(--tint-hover); }
+.mdai-actions .mdd__agent--on { background: var(--paper-raised); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); }
+.mdai-actions .mdd__agent[data-state="bad"]:not(.mdd__agent--on) { color: var(--ink-faint); }
+.mdai-actions .mdd__an { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mdai-actions .mdd__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-faint); opacity: 0.6; }
+.mdai-actions .mdd__agent[data-state="ok"] .mdd__dot { background: var(--ok); opacity: 1; }
+.mdai-actions .mdd__agent[data-state="bad"] .mdd__dot { background: var(--danger); opacity: 0.8; }
+.mdai-actions .mdd__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) var(--s2) 0; padding: var(--s2) var(--s2) var(--s2) var(--s3); border-radius: var(--r1); background: var(--tint-hover); font-size: var(--fs-2); line-height: 1.4; }
+.mdai-actions .mdd__q { flex: 1 1 10rem; }
+.mdai-actions .mdd__acts { display: flex; gap: var(--s1); margin-left: auto; }
+.mdai-actions .mdd__body > .menu__note { padding: var(--s3); }
+.mdai-actions .mdd__models { padding: var(--s1); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.mdai-actions .mdd__search { display: flex; align-items: center; gap: var(--s2); height: 30px; margin: var(--s1) var(--s2) 0; padding: 0 var(--s1) 0 var(--s2); border-radius: var(--r1); background: var(--paper-sunk); color: var(--ink-faint); cursor: text; transition: box-shadow var(--ease); }
+.mdai-actions .mdd__search:focus-within { box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--ink-muted); }
+.mdai-actions .mdd__search > svg { flex: none; width: 14px; height: 14px; }
+.mdai-actions .mdd__qi { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; font: inherit; font-size: var(--fs-3); color: var(--ink); }
+.mdai-actions .mdd__qi::placeholder { color: var(--ink-faint); opacity: 1; }
+.mdai-actions .mdd__qn { flex: none; font-size: var(--fs-1); color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mdai-actions .mdd__qx { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); }
+.mdai-actions .mdd__qx:hover { color: var(--ink); background: var(--tint-hover); } .mdai-actions .mdd__qx svg { width: 12px; height: 12px; }
+/* a long list: one line a row (the id is in the tooltip), quiet provider headings aligned with the names */
+.mdai-actions .mdd__mods--long .menu__item { min-height: 30px; padding-block: 6px; }
+.mdai-actions .mdd__mods--long .menu__tx { flex: 1 1 auto; }
+.mdai-actions .mdd__mods--long :is(.menu__t, .menu__d) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdai-actions .mdd__h { padding: var(--s3) var(--s2) var(--s1) calc(var(--s2) * 2 + 14px); font-size: var(--fs-1); color: var(--ink-faint); line-height: 1.2; }
+.mdai-actions .mdd__h:first-child { padding-top: var(--s1); }
+.mdai-actions .mdd__tag { flex: none; align-self: center; margin-left: auto; padding: 0 6px; border: 1px solid var(--rule); border-radius: var(--pill); font-size: var(--fs-1); line-height: 16px; color: var(--ink-muted); }
+.mdai-actions .menu__item.mdd__more { align-items: center; color: var(--ink-muted); }
+.mdai-actions .mdd__chev { flex: none; display: grid; width: 14px; color: var(--ink-faint); transition: transform var(--ease); } .mdai-actions .mdd__chev svg { width: 14px; height: 14px; }
+.mdai-actions .mdd__more[aria-expanded="true"] .mdd__chev { transform: rotate(180deg); }
+.mdai-actions .mdd__more .menu__tx { flex: 1; }
+.mdai-actions .mdd__n { font-size: var(--fs-1); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+/* the effort row: Effort, a stepped track (the stops spread edge to edge), the level; Recommended and the level's line below */
+.mdai-actions .mdd__eff { --stop: 20px; display: grid; grid-template-columns: auto minmax(64px, 1fr) minmax(3.5em, auto); align-items: center; gap: 0 var(--s3); padding: var(--s2) var(--s3) var(--s2) var(--s3); border-top: 1px solid var(--rule); }
+.mdai-actions .mdd__el { font-size: var(--fs-2); font-weight: 500; }
+.mdai-actions .eff__cur { text-align: right; font-size: var(--fs-2); color: var(--ink-muted); white-space: nowrap; }
+.mdai-actions .eff__track { position: relative; display: flex; justify-content: space-between; align-items: center; height: 28px; border-radius: var(--r1); cursor: pointer; touch-action: none; user-select: none; }
+.mdai-actions .eff__line, .mdai-actions .eff__fill { position: absolute; top: 50%; left: calc(var(--stop) / 2); height: 2px; margin-top: -1px; border-radius: 1px; pointer-events: none; }
+.mdai-actions .eff__line { right: calc(var(--stop) / 2); background: var(--rule-strong); }
+.mdai-actions .eff__fill { width: calc((100% - var(--stop)) * var(--at, 0) / max(1, var(--n) - 1)); background: var(--ink); transition: width 140ms ease; }
+.mdai-actions .eff__stop { position: relative; flex: none; display: grid; place-items: center; width: var(--stop); height: var(--stop); }
+.mdai-actions .eff__stop::before { content: ""; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--rule-strong); border-radius: 50%; background: var(--paper-raised); transition: width 140ms ease, height 140ms ease, background 140ms ease, border-color 140ms ease; }
+.mdai-actions .eff__stop--on::before { width: 14px; height: 14px; border-color: var(--ink); background: var(--ink); box-shadow: 0 0 0 3px var(--paper-raised); }
+.mdai-actions .eff__stop--rec::after { content: ""; position: absolute; bottom: -1px; left: 50%; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--ink-faint); }
+.mdai-actions .eff__desc { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); margin-top: 2px; font-size: var(--fs-1); line-height: 1.4; color: var(--ink-muted); }
+.mdai-actions .eff__rec { color: var(--ink); font-weight: 500; }
+.mdai-actions .menu__item { display: flex; align-items: flex-start; gap: var(--s2); width: 100%; min-height: var(--h-row); padding: var(--s2); border: 0; border-radius: var(--r1); background: none; text-align: left; color: var(--ink); transition: background var(--ease); }
+.mdai-actions .menu__item:hover, .mdai-actions .menu__item:focus-visible { background: var(--tint-hover); outline: none; }
+.mdai-actions .menu__check { flex: none; width: 14px; margin-top: 2px; color: var(--ink-muted); }
+.mdai-actions .menu__tx { display: flex; flex-direction: column; min-width: 0; }
+.mdai-actions .menu__t { overflow-wrap: anywhere; }
+.mdai-actions .menu__d { font-size: var(--fs-2); color: var(--ink-muted); line-height: 1.4; }
+.mdai-actions .menu__note { padding: var(--s2) var(--s3); font-size: var(--fs-2); color: var(--ink-muted); }
+.mdai-actions .menu__note--bad { color: var(--danger); }
+

@@ -1,0 +1,194 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Appearance rules from Zotero Agent plugin/src/ui/styles-look.ts, scoped to this sidebar. */
+
+.mdai-sidebar {
+  --accent: var(--accent-l, #16181d);
+  --accent-ink: var(--accent-ink-l, #16181d);
+  --on-accent: var(--on-accent-l, #fff);
+  --focus: var(--accent-ink);
+  --paper: var(--g-color-99, #f5f6f7);
+  --look-fs-1: 11px;
+  --look-fs-2: 12px;
+  --look-fs-3: 13px;
+  --look-fs-4: 15px;
+  --look-fs-5: 16px;
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+  font-size: var(--look-fs-3);
+}
+.mdai-sidebar[data-theme="dark"] {
+  --accent: var(--accent-d, #e6e8eb);
+  --accent-ink: var(--accent-ink-d, #e6e8eb);
+  --on-accent: var(--on-accent-d, #16181d);
+}
+.mdai-sidebar[data-size="small"] {
+  --look-fs-1: 10.5px;
+  --look-fs-2: 11.5px;
+  --look-fs-3: 12px;
+  --look-fs-4: 13px;
+  --look-fs-5: 15px;
+}
+.mdai-sidebar[data-size="large"] {
+  --look-fs-1: 12px;
+  --look-fs-2: 13px;
+  --look-fs-3: 14px;
+  --look-fs-4: 15.5px;
+  --look-fs-5: 17px;
+}
+.mdai-sidebar[data-size] :is(.mdai-settings-page, .mdai-skills-surface, .mdai-actions) {
+  --fs-1: var(--look-fs-1);
+  --fs-2: var(--look-fs-2);
+  --fs-3: var(--look-fs-3);
+  --fs-4: var(--look-fs-4);
+  --fs-5: var(--look-fs-5);
+}
+.mdai-sidebar[data-size] :is(.mdai-connection, .mdai-meta, .mdai-selection-preview, .mdai-empty) {
+  font-size: var(--look-fs-2);
+}
+.mdai-sidebar[data-size] .mdai-empty strong { font-size: var(--look-fs-4); }
+.mdai-sidebar[data-size] :is(.mdai-target, .mdai-save, .mdai-selection-label) { font-size: var(--look-fs-1); }
+.mdai-sidebar[data-density="compact"] :is(.mdai-settings-page, .mdai-skills-surface, .mdai-actions) {
+  --s3: 8px;
+  --s4: 9px;
+  --s5: 14px;
+  --h-row: 30px;
+}
+.mdai-sidebar[data-density="compact"] :is(.mdai-toolbar, .mdai-transcript, .mdai-composer) { padding-block: 6px; }
+.mdai-sidebar[data-density="compact"] :is(.mdai-message, .mdai-commit) { padding-block: 5px; margin-block-end: 6px; }
+.mdai-sidebar[data-density="compact"] .mdai-composer { gap: 5px; }
+.mdai-sidebar[data-glass] .mdai-actions .mdai-send:enabled {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.mdai-sidebar[data-glass] .mdai-actions .mdai-send:hover:enabled { filter: brightness(1.1); }
+.mdai-sidebar[data-glass] .mdai-empty-mark { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mdai-sidebar[data-glass] .mdai-connection[data-state="connecting"]::before { background: var(--accent); }
+.mdai-sidebar[data-glass] .mdai-user { background: color-mix(in srgb, var(--accent) 8%, var(--g-color-96)); }
+.mdai-sidebar[data-glass] .mdai-input-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.mdai-sidebar[data-glass] .mdai-composer :is(button, select, summary):focus-visible { outline-color: var(--focus); }
+.mdai-sidebar[data-glass] :is(.mdai-skills-surface, .mdai-actions, .mdai-settings-page) { --focus: var(--accent-ink); }
+.mdai-sidebar[data-glass] .mdai-actions .eff__fill { background: var(--accent); }
+.mdai-sidebar[data-glass] .mdai-actions .eff__stop--on::before { border-color: var(--accent); background: var(--accent); }
+.mdai-sidebar[data-glass] .mdai-actions .menu__check { color: var(--accent-ink); }
+
+/* ---------- the backdrop ---------- */
+.mdai-sidebar { isolation: isolate; }
+.mdai-sidebar::before, .mdai-sidebar::after { content: ""; position: absolute; inset: 0; z-index: -1; display: none; pointer-events: none; }
+.mdai-sidebar:not([data-bg="none"])::before { display: block; }
+.mdai-sidebar[data-bg="image"]::before { inset: calc(var(--bg-blur, 0px) * -3); background: var(--bg-img, none) center / cover no-repeat; filter: blur(var(--bg-blur, 0px)); }
+.mdai-sidebar[data-bg="mist"]::before { background: radial-gradient(90% 55% at 90% 0%, #dbe6f3, transparent 70%), linear-gradient(170deg, #eef2f6, #e4e9f0 60%, #eceaf2); }
+.mdai-sidebar[data-bg="dawn"]::before { background: radial-gradient(90% 50% at 100% 0%, #fbe0d0, transparent 70%), radial-gradient(80% 50% at 0% 100%, #e5e0f7, transparent 70%), linear-gradient(170deg, #fbf1ea, #f5e9ee 55%, #ecebf7); }
+.mdai-sidebar[data-bg="sage"]::before { background: radial-gradient(90% 55% at 0% 0%, #dcebdf, transparent 70%), linear-gradient(170deg, #eff4ef, #e5ede7 60%, #edf1ec); }
+.mdai-sidebar[data-bg="dusk"]::before { background: radial-gradient(90% 55% at 100% 0%, #dcdcf6, transparent 70%), radial-gradient(80% 50% at 0% 100%, #f0dceb, transparent 70%), linear-gradient(170deg, #eceef8, #e5e5f3 55%, #efe7f2); }
+.mdai-sidebar[data-bg="sand"]::before { background: radial-gradient(90% 55% at 100% 0%, #f6e5cc, transparent 70%), linear-gradient(170deg, #f8f3ea, #f1e9dc 60%, #f4eee5); }
+.mdai-sidebar[data-theme="dark"][data-bg="mist"]::before { background: radial-gradient(90% 55% at 90% 0%, #1d2a3a, transparent 70%), linear-gradient(170deg, #151a21, #131820 60%, #17161f); }
+.mdai-sidebar[data-theme="dark"][data-bg="dawn"]::before { background: radial-gradient(90% 50% at 100% 0%, #3a2420, transparent 70%), radial-gradient(80% 50% at 0% 100%, #241f3a, transparent 70%), linear-gradient(170deg, #1b1617, #1b161c 55%, #17161f); }
+.mdai-sidebar[data-theme="dark"][data-bg="sage"]::before { background: radial-gradient(90% 55% at 0% 0%, #1b2c22, transparent 70%), linear-gradient(170deg, #131815, #141a17 60%, #151917); }
+.mdai-sidebar[data-theme="dark"][data-bg="dusk"]::before { background: radial-gradient(90% 55% at 100% 0%, #25244a, transparent 70%), radial-gradient(80% 50% at 0% 100%, #33203a, transparent 70%), linear-gradient(170deg, #141526, #16152a 55%, #1b1626); }
+.mdai-sidebar[data-theme="dark"][data-bg="sand"]::before { background: radial-gradient(90% 55% at 100% 0%, #362b1c, transparent 70%), linear-gradient(170deg, #1a1814, #1c1915 60%, #191714); }
+/* Plain ("none", the default) is the paper alone. Glow is three faint washes of colour; the veil fades a picture into the panel */
+.mdai-sidebar { --glow: 14%; --glow-a: #7c9cc9; } /* mono: a cool blue-grey wash; a chosen accent glows in its own colour */
+.mdai-sidebar[data-accent="custom"] { --glow-a: var(--accent); }
+.mdai-sidebar[data-theme="dark"] { --glow: 20%; }
+.mdai-sidebar {
+  --glows: radial-gradient(70% 40% at 0% 0%, color-mix(in srgb, var(--glow-a) var(--glow), transparent), transparent 72%),
+    radial-gradient(60% 36% at 100% 45%, color-mix(in srgb, #3bb4c9 var(--glow), transparent), transparent 72%),
+    radial-gradient(75% 38% at 15% 100%, color-mix(in srgb, #8b7cf6 var(--glow), transparent), transparent 72%);
+}
+.mdai-sidebar[data-bg="glow"]::before { background: var(--glows); }
+.mdai-sidebar[data-bg="image"]::after { display: block; background: color-mix(in srgb, var(--paper) var(--bg-veil, 65%), transparent); }
+.mdai-sidebar[data-bg="image"] :is(.mdai-assistant, .mdai-empty) { text-shadow: 0 0 4px var(--paper); }
+
+/* ---------- glass ---------- */
+.mdai-sidebar[data-glass="on"] {
+  --glass: color-mix(in srgb, #ffffff 60%, transparent);
+  --glass-strong: color-mix(in srgb, #ffffff 84%, transparent);
+  --glass-edge: color-mix(in srgb, #ffffff 85%, transparent);
+  --glass-line: rgb(30 36 56 / 0.1);
+  --glass-sheen: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --glass-lift: 0 4px 14px -8px rgb(24 32 64 / 0.22);
+  --glass-shadow: 0 12px 30px -14px rgb(24 32 64 / 0.32), 0 1px 3px rgb(24 32 64 / 0.07);
+}
+.mdai-sidebar[data-glass="on"][data-theme="dark"] {
+  --glass: color-mix(in srgb, #3a3f49 46%, transparent);
+  --glass-strong: color-mix(in srgb, #23262d 88%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.13);
+  --glass-line: rgb(255 255 255 / 0.09);
+  --glass-sheen: inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --glass-lift: 0 4px 14px -8px rgb(0 0 0 / 0.5);
+  --glass-shadow: 0 14px 32px -14px rgb(0 0 0 / 0.7), 0 1px 3px rgb(0 0 0 / 0.35);
+}
+.mdai-sidebar[data-glass="on"] .mdai-toolbar {
+  background: var(--glass);
+  border-bottom-color: var(--glass-line);
+}
+.mdai-sidebar[data-glass="on"] :is(.sec, .pins__list, .mdai-commit) {
+  background: var(--glass);
+  border-color: var(--glass-line);
+  box-shadow: var(--glass-sheen), var(--glass-lift);
+}
+.mdai-sidebar[data-glass="on"] :is(.mdai-input-box, .mdai-actions .mdd, .mdai-skills-surface.pop, .mdai-skills-surface .pop) {
+  background: var(--glass-strong);
+  border-color: var(--glass-edge);
+  box-shadow: var(--glass-sheen), var(--glass-shadow);
+}
+.mdai-sidebar[data-glass="on"] :is(.mdai-actions .mdd, .mdai-skills-surface.pop, .mdai-skills-surface .pop) {
+  backdrop-filter: blur(27px) saturate(180%);
+}
+.mdai-sidebar[data-glass="on"] .mdai-composer {
+  background: var(--glass);
+  border-top-color: var(--glass-line);
+}
+.mdai-sidebar[data-glass="on"] :is(.seg, .mdd__agents) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-color: var(--glass-line);
+}
+.mdai-sidebar[data-glass="on"] :is(.seg__opt--on, .mdd__agent--on) {
+  background: var(--glass-strong);
+  box-shadow: var(--glass-sheen), 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.mdai-sidebar[data-glass] :is(.radio--on .radio__dot, .switch input:checked + .switch__track) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.mdai-sidebar[data-glass] .switch input:checked + .switch__track .switch__thumb { background: var(--on-accent); }
+@supports not (backdrop-filter: blur(1px)) {
+  .mdai-sidebar[data-glass="on"] :is(.mdai-actions .mdd, .mdai-skills-surface.pop, .mdai-skills-surface .pop) {
+    background: var(--paper-raised);
+  }
+}
+
+/* swatches: round for colours, small tiles for backgrounds */
+.mdai-sidebar .mdai-settings-page .sws { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.mdai-sidebar .mdai-settings-page .sw { --c: var(--cl); position: relative; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); cursor: pointer; transition: transform var(--ease), box-shadow var(--ease); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .sw { --c: var(--cd); }
+.mdai-sidebar .mdai-settings-page .sw:hover { transform: scale(1.08); }
+.mdai-sidebar .mdai-settings-page :is(.sw[aria-checked="true"], .sw--on) { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 0 0 2px var(--paper-raised), 0 0 0 4px var(--c); }
+.mdai-sidebar .mdai-settings-page .sw.sw--mono { background: linear-gradient(135deg, #16181d 50%, #e6e8eb 50%); }
+.mdai-sidebar .mdai-settings-page .sw--custom { background: conic-gradient(from 180deg, #e64980, #fab005, #40c057, #15aabf, #4c6ef5, #be4bdb, #e64980); }
+.mdai-sidebar .mdai-settings-page .sw--custom::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--c, var(--paper-raised)); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1); }
+.mdai-sidebar .mdai-settings-page .sw--custom.sw--on { --c: var(--accent); }
+.mdai-sidebar .mdai-settings-page .sw--custom input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.mdai-sidebar .mdai-settings-page .sw--custom:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mdai-sidebar .mdai-settings-page .hex { width: 6.5rem; font-family: var(--mono); }
+.mdai-sidebar .mdai-settings-page .bgsw { position: relative; flex: none; width: 40px; height: 30px; padding: 0; border: 1px solid var(--rule-strong); border-radius: var(--r1); background: var(--paper); cursor: pointer; overflow: hidden; transition: transform var(--ease), box-shadow var(--ease); }
+.mdai-sidebar .mdai-settings-page .bgsw:hover { transform: translateY(-1px); }
+.mdai-sidebar .mdai-settings-page .bgsw[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mdai-sidebar .mdai-settings-page .bgsw--none { background: var(--paper); }
+.mdai-sidebar .mdai-settings-page .bgsw--glow { background: radial-gradient(90% 80% at 0% 0%, rgb(124 156 201 / 0.55), transparent 70%), radial-gradient(80% 70% at 100% 55%, rgb(59 180 201 / 0.45), transparent 70%), radial-gradient(90% 80% at 15% 100%, rgb(139 124 246 / 0.45), transparent 70%), var(--paper); }
+.mdai-sidebar .mdai-settings-page .bgsw--image { background: var(--bg-img, var(--paper-sunk)) center / cover; }
+.mdai-sidebar .mdai-settings-page .bgsw--mist { background: linear-gradient(170deg, #eef2f6, #dbe6f3); }
+.mdai-sidebar .mdai-settings-page .bgsw--dawn { background: linear-gradient(150deg, #fbe0d0, #f5e9ee 50%, #e5e0f7); }
+.mdai-sidebar .mdai-settings-page .bgsw--sage { background: linear-gradient(170deg, #eff4ef, #dcebdf); }
+.mdai-sidebar .mdai-settings-page .bgsw--dusk { background: linear-gradient(150deg, #dcdcf6, #e5e5f3 50%, #f0dceb); }
+.mdai-sidebar .mdai-settings-page .bgsw--sand { background: linear-gradient(170deg, #f8f3ea, #f6e5cc); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .bgsw--mist { background: linear-gradient(170deg, #151a21, #1d2a3a); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .bgsw--dawn { background: linear-gradient(150deg, #3a2420, #1b161c 50%, #241f3a); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .bgsw--sage { background: linear-gradient(170deg, #131815, #1b2c22); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .bgsw--dusk { background: linear-gradient(150deg, #25244a, #16152a 50%, #33203a); }
+.mdai-sidebar[data-theme="dark"] .mdai-settings-page .bgsw--sand { background: linear-gradient(170deg, #1a1814, #362b1c); }
+@media (prefers-reduced-motion: reduce) { .mdai-sidebar .mdai-settings-page :is(.sw, .bgsw):hover { transform: none; } }

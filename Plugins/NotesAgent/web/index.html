@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <title>MdAI 笔记 Agent</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="workspace">
+    <div class="source-tools">
+      <button id="show-panel" type="button" hidden>打开笔记 Agent</button>
+      <button id="import-notes" type="button" title="添加 Markdown 文件">＋ 添加笔记</button>
+      <span id="source-notice" role="status" hidden></span>
+    </div>
+    <section id="agent-panel" aria-label="笔记 Agent"></section>
+  </main>
+  <dialog id="note-preview">
+    <form method="dialog"><button type="submit">关闭</button></form>
+    <pre id="note-preview-text"></pre>
+  </dialog>
+  <script src="/bundle.js" defer></script>
+</body>
+</html>
