@@ -4,6 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
+import { finished } from 'node:stream/promises';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'Vendor/YankNote');
@@ -85,10 +86,11 @@ try {
   fs.writeFileSync(path.join(resources, 'SupportedExtensions.json'), JSON.stringify([...new Set(extensions)]));
   fs.rmSync(archive);
   fs.rmSync(archive + '.unpacked', { recursive: true, force: true });
-  await asar.createPackageWithOptions(unpacked, archive, {
+  const archiveOutput = await asar.createPackageWithOptions(unpacked, archive, {
     unpack: '**/*.node',
     unpackDir: '{bin,help,dist/main/resources,node_modules/fsevents,node_modules/node-pty,node_modules/@vscode/ripgrep}'
   });
+  await finished(archiveOutput, { cleanup: true });
   execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Set :CFBundleIdentifier com.vibecoding.projectmanage.MdAI.NotesRuntime', path.join(app, 'Contents/Info.plist')]);
   execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Add :LSUIElement bool true', path.join(app, 'Contents/Info.plist')]);
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { finished } from 'node:stream/promises';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const editorSource = path.join(root, 'Vendor', 'YankNote');
@@ -37,10 +38,12 @@ export async function stageDesktop(resources, { smoke = false } = {}) {
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
     fs.rmSync(archive);
     fs.rmSync(`${archive}.unpacked`, { recursive: true, force: true });
-    await asar.createPackageWithOptions(temp, archive, {
+    const archiveOutput = await asar.createPackageWithOptions(temp, archive, {
       unpack: '**/*.node',
       unpackDir: '{bin,help,dist/main/resources,node_modules/fsevents,node_modules/node-pty,node_modules/@vscode/ripgrep}',
     });
+    // ASAR returns after ending the stream, before Windows releases the file handle.
+    await finished(archiveOutput, { cleanup: true });
     fs.rmSync(path.join(resources, 'app-update.yml'), { force: true });
     fs.copyFileSync(path.join(root, 'LICENSE'), path.join(resources, 'MdAI-LICENSE.txt'));
     fs.copyFileSync(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(resources, 'THIRD_PARTY_NOTICES.md'));
