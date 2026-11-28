@@ -74,9 +74,16 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-Item build/windows-installer/*-Setup.exe).FullName
-          $destination = Join-Path $env:RUNNER_TEMP 'MdAI Installed'
-          $result = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
+          $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)." }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $entries = Get-ItemProperty @(
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          ) -ErrorAction SilentlyContinue
+          $entry = $entries | Where-Object { $_.DisplayName -like 'MdAI*' -and $_.DisplayVersion -eq $version } | Select-Object -First 1
+          if ($entry.UninstallString -notmatch '^"([^"]+)"') { throw 'MdAI installation was not registered.' }
+          $destination = Split-Path $Matches[1] -Parent
           foreach ($file in 'MdAI.exe', 'resources/app.asar') {
             $installed = Join-Path $destination $file
             $portable = Join-Path 'build/MdAI-win-x64' $file
