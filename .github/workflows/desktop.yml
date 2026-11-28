@@ -67,10 +67,24 @@ jobs:
           cache-dependency-path: Vendor/YankNote/package-lock.json
       - run: npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
       - run: npm test
-      - name: Build and smoke-test the Windows client
-        run: npm run package:win -- --smoke
+      - run: node --test Sources/NotesContentFeature/CodexPlugin/test/agent-backends.test.mjs Sources/NotesContentFeature/CodexPlugin/test/panel-settings-store.test.mjs
       - name: Package the portable ZIP and NSIS installer
-        run: npm run package:win:installer -- --skip-editor-build
+        run: npm run package:win:installer
+      - name: Install and verify the packaged app
+        shell: pwsh
+        run: |
+          $installer = (Get-Item build/windows-installer/*-Setup.exe).FullName
+          $destination = Join-Path $env:RUNNER_TEMP 'MdAI Installed'
+          $result = Start-Process -FilePath $installer -ArgumentList "/S /D=$destination" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)." }
+          foreach ($file in 'MdAI.exe', 'resources/app.asar') {
+            $installed = Join-Path $destination $file
+            $portable = Join-Path 'build/MdAI-win-x64' $file
+            if ((Get-FileHash $installed).Hash -ne (Get-FileHash $portable).Hash) {
+              throw "Installed and portable versions differ for $file."
+            }
+          }
+          node scripts/smoke_desktop.mjs (Join-Path $destination 'MdAI.exe') --release
       - uses: actions/upload-artifact@v7
         with:
           name: MdAI-Windows-x64

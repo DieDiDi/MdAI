@@ -1,7 +1,7 @@
 import { spawn, execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
@@ -16,13 +16,23 @@ import { preparePiEditor } from './pi-editor-tools.mjs'
 export { detectAgents } from './agent-backends.mjs'
 
 const run = promisify(execFile)
+const windows = process.platform === 'win32'
 
-async function codexEnvironment(codex, env, auth) {
-  const childEnv = { ...env, CODEX_PATH: codex }
+function systemExecutable(name) {
+  return win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', `${name}.exe`)
+}
+
+async function codexEnvironment(codex, nativeCodex, env, auth) {
+  const childEnv = { ...env }
+  delete childEnv.CODEX_PATH
+  if (nativeCodex) childEnv.CODEX_PATH = nativeCodex
+  const codexRun = args => run(codex.command, [...codex.args, ...args], {
+    env: childEnv, timeout: 8_000, windowsHide: true,
+  })
   if (auth?.mode !== 'api-key') {
     let login
     try {
-      const { stdout, stderr } = await run(codex, ['login', 'status'], { env: childEnv, timeout: 8_000 })
+      const { stdout, stderr } = await codexRun(['login', 'status'])
       login = stdout + stderr
     } catch (error) {
       if (error.code === 1 && /not logged in/i.test(error.stdout + error.stderr)) {
@@ -36,7 +46,7 @@ async function codexEnvironment(codex, env, auth) {
   }
   let servers
   try {
-    const { stdout } = await run(codex, ['mcp', 'list', '--json'], { env: childEnv, timeout: 8_000 })
+    const { stdout } = await codexRun(['mcp', 'list', '--json'])
     servers = JSON.parse(stdout)
     if (!Array.isArray(servers) || servers.some(entry => typeof entry.name !== 'string')) throw new Error()
   } catch {
@@ -50,7 +60,7 @@ async function codexEnvironment(codex, env, auth) {
     features: { shell_tool: false, unified_exec: false, apply_patch_freeform: false },
     mcp_servers: Object.fromEntries(servers.map(({ name, transport }) => [name, {
       enabled: false,
-      ...(transport.type === 'stdio' ? { command: '/usr/bin/false' } : { url: 'http://127.0.0.1:1' }),
+      ...(transport?.type === 'stdio' ? { command: windows ? systemExecutable('where') : '/usr/bin/false' } : { url: 'http://127.0.0.1:1' }),
     }])),
   })
   return childEnv
@@ -110,17 +120,17 @@ function signalGroup(child, signal) {
 const spawner = {
   spawn(command, args, options) {
     return new Promise((resolve, reject) => {
-      const child = spawn(command, args, { ...options, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+      const child = spawn(command, args, { ...options, detached: !windows, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
       child.once('error', reject)
       child.once('spawn', () => {
         child.stdin.on('error', () => {})
         child.stderr.setEncoding('utf8')
-        const stdout = createInterface({ input: child.stdout })
+        const stdout = createInterface({ input: child.stdout, crlfDelay: Infinity })
         let done = false
         const exited = new Promise(resolveExit => {
           child.once('exit', (code, signal) => {
             done = true
-            signalGroup(child, 'SIGTERM')
+            if (!windows) signalGroup(child, 'SIGTERM')
             const drain = setTimeout(() => resolveExit(signal ? null : code), 200)
             drain.unref?.()
             child.once('close', () => {
@@ -135,6 +145,16 @@ const spawner = {
           onStderr: listener => child.stderr.on('data', listener),
           exited,
           async kill() {
+            if (windows) {
+              if (done) return
+              // While the adapter is still alive, kill its descendants along with it.
+              const taskkill = run(systemExecutable('taskkill'), ['/PID', String(child.pid), '/T', '/F'], {
+                timeout: 3_000, windowsHide: true,
+              }).catch(() => { if (!done) child.kill('SIGKILL') })
+              child.stdin.end()
+              await Promise.all([taskkill, exited])
+              return
+            }
             child.stdin.end()
             signalGroup(child, 'SIGTERM')
             if (!done) {
@@ -203,7 +223,7 @@ export function connectCodex(options) {
 export async function connectAgent({ agentId = 'codex', callTool, onUpdate, onDisconnect, mayApprove, signal, auth }) {
   signal?.throwIfAborted()
   const backend = resolveBackend(agentId)
-  const { adapter, args, cli, editorTools } = backend
+  const { adapter, args, cli, nativeCli, editorTools } = backend
   const label = agentOptions.find(agent => agent.id === agentId).label
   const sanitizeError = redactKey(auth?.key)
   const cwd = mkdtempSync(join(tmpdir(), 'newapp4-note-agent-'))
@@ -220,19 +240,19 @@ export async function connectAgent({ agentId = 'codex', callTool, onUpdate, onDi
     closed ??= (async () => {
       mcp?.close()
       await acp?.close()
-      rmSync(cwd, { recursive: true, force: true })
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 3 })
     })()
     return closed
   }
   try {
     let env = agentEnvironment(agentId, backend.env, auth, cwd)
-    if (agentId === 'codex') env = await codexEnvironment(cli, env, auth)
+    if (agentId === 'codex') env = await codexEnvironment(cli, nativeCli, env, auth)
     signal?.throwIfAborted()
     if (editorTools) mcp = await openMcp(callTool)
     if (agentId === 'pi') {
-      env = { ...env, PI_ACP_PI_COMMAND: preparePiEditor(cwd, cli, mcp.declaration, tools) }
+      env = { ...env, ...preparePiEditor(cwd, cli, mcp.declaration, tools, env) }
     }
-    if (agentId === 'claude-code') env = claudeEnvironment(env, cli)
+    if (agentId === 'claude-code') env = claudeEnvironment(env, nativeCli)
     if (agentId === 'opencode') env = openCodeEnvironment(env, cwd)
     signal?.throwIfAborted()
     acp = await AcpClient.spawn({ spawner: watchedSpawner, command: adapter, args, cwd, env })

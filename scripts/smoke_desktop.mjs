@@ -3,14 +3,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { root, stageDesktop } from './stage_desktop.mjs';
+import { testRelease } from '../Desktop/test/release-debugger.mjs';
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mdai-desktop-test-'));
 try {
   let executable = process.argv[2];
+  const release = process.argv.includes('--release');
   if (executable === '--mac') {
     const app = path.join(scratch, 'MdAINotesRuntime.app');
     execFileSync('ditto', [path.join(root, 'build', 'MdAINotesRuntime.app'), app]);
-    await stageDesktop(path.join(app, 'Contents', 'Resources'), { smoke: true });
+    await stageDesktop(path.join(app, 'Contents', 'Resources'), { smoke: !release });
     execFileSync('codesign', ['--force', '--deep', '--sign', '-', app]);
     executable = path.join(app, 'Contents', 'MacOS', 'Yank Note');
   }
@@ -18,12 +20,33 @@ try {
   const environment = { ...process.env, MDAI_SMOKE_DIRECTORY: scratch };
   delete environment.ELECTRON_RUN_AS_NODE;
   delete environment.NODE_OPTIONS;
-  execFileSync(executable, [`--user-data-dir=${path.join(scratch, 'profile')}`], {
-    stdio: 'inherit', timeout: 95000, env: environment,
-  });
-  const report = fs.readFileSync(path.join(scratch, 'verified.txt'), 'utf8');
-  if (report !== process.platform) throw new Error('The desktop smoke test produced a report for the wrong platform.');
-  console.log(`Desktop smoke passed on ${report}.`);
+  const bin = path.join(scratch, 'Agent test bin');
+  fs.mkdirSync(bin);
+  const fixture = path.join(bin, 'fake-agent.cjs');
+  fs.copyFileSync(path.join(root, 'Desktop', 'test', 'fake-agent.cjs'), fixture);
+  for (const name of ['codex', 'codex-acp']) {
+    if (process.platform === 'win32') {
+      // Use the same relative script target form as an npm-generated .cmd launcher.
+      fs.writeFileSync(path.join(bin, name + '.cmd'), '@echo off\r\nset "dp0=%~dp0"\r\nnode "%dp0%\\fake-agent.cjs" %*\r\n');
+    } else {
+      const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
+      fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(fixture)} "$@"\n`, { mode: 0o700 });
+    }
+  }
+  delete environment.MDAI_CODEX_PATH;
+  delete environment.MDAI_ACP_PATH;
+  const pathKey = Object.keys(environment).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
+  environment[pathKey] = [bin, path.dirname(process.execPath), environment[pathKey] ?? ''].join(path.delimiter);
+  if (release) {
+    await testRelease(executable, scratch, environment);
+  } else {
+    execFileSync(executable, [`--user-data-dir=${path.join(scratch, 'profile')}`], {
+      stdio: 'inherit', timeout: 120_000, env: environment,
+    });
+    const report = fs.readFileSync(path.join(scratch, 'verified.txt'), 'utf8');
+    if (report !== process.platform) throw new Error('The desktop smoke test produced a report for the wrong platform.');
+  }
+  console.log(`Desktop smoke passed on ${process.platform}${release ? ' using the release executable' : ''}.`);
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true });
 }

@@ -61,6 +61,8 @@ main { display: grid; grid-template-rows: 47px 45px minmax(0, 1fr); min-width: 0
 .modes { display: flex; background: var(--side); border-radius: 6px; }
 .modes button { padding-inline: 8px; }
 #save-note, #empty-import { border-color: var(--line); background: var(--surface); }
+#edit-mode, #toggle-agent { flex: none; border-color: var(--line); }
+#edit-mode[aria-pressed='true'], #toggle-agent[aria-pressed='true'] { color: var(--accent); background: var(--selected); }
 /* The editor view covers the area below the toolbar. Keep its menu to the left. */
 .note-menu { position: fixed; top: 57px; right: 52px; grid-auto-flow: column; width: max-content; }
 .empty { display: grid; place-content: center; justify-items: center; padding: 18px; }

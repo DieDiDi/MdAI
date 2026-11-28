@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, WebContentsView } = require('electron');
+const { randomBytes } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
 const { stat, writeFile } = require('node:fs/promises');
 const path = require('node:path');
@@ -11,6 +12,7 @@ const toolbarHeight = 92;
 const shellPage = path.join(__dirname, 'renderer', 'index.html');
 const shellURL = pathToFileURL(shellPage).href;
 const formats = [{ name: 'Markdown', extensions: markdownExtensions.map(ext => ext.slice(1)) }];
+const codexToken = randomBytes(32).toString('hex');
 
 app.setName('MdAI');
 const profileOverride = app.commandLine.getSwitchValue('user-data-dir');
@@ -28,8 +30,11 @@ let editor;
 let editorReady;
 let origin;
 let stopService;
+let agentVisible = false;
+let overlayVisible = false;
 let activeId = null;
 let activeMode = 'source';
+let editMode = false;
 let markdown = true;
 let tabs = [];
 let queue = Promise.resolve();
@@ -44,6 +49,7 @@ function serialize(action) {
 
 async function startService() {
   const notes = require('../server/index.js');
+  const { createCodexBridge } = require('../server/newapp3-codex.js');
   const { registerAction } = require('../action.js');
   const { getProxyDispatcher, newProxyDispatcher } = require('../proxy-dispatcher.js');
   const config = require('../config.js').default;
@@ -59,17 +65,26 @@ async function startService() {
   require('../startup.js').default();
   config.set('editor.external-file-readonly', false);
   config.set('extension.auto-upgrade', false);
-  const { server } = notes.default(0, { embedded: true });
+  const codex = createCodexBridge(codexToken, () => {
+    const runtime = require('../newapp3-codex-runtime.cjs');
+    return {
+      ...runtime,
+      createPanelSettingsStore(directory) {
+        return runtime.createPanelSettingsStore(directory, runtime.createSafeStorageKeychain(directory, safeStorage));
+      },
+    };
+  }, path.join(notesData, 'panel'));
+  const { server } = notes.default(0, { embedded: true, codex });
   await once(server, 'listening');
   stopService = () => {
     server.close();
-    return notes.killPtyProcesses();
+    return Promise.allSettled([notes.killPtyProcesses(), codex.shutdown()]);
   };
   origin = `http://127.0.0.1:${server.address().port}`;
 }
 
 function snapshot(message = '') {
-  return { ...library.snapshot(), tabs, activeId, activeMode, markdown, message };
+  return { ...library.snapshot(), tabs, activeId, activeMode, editMode, markdown, agentVisible, message };
 }
 
 function publish(message) {
@@ -83,21 +98,73 @@ function editorCommand(code, ...args) {
   return content.executeJavaScript(`(${code})(...${values})`);
 }
 
-async function setMode(mode) {
-  if (!activeId) return;
-  if (!['source', 'preview', 'split'].includes(mode)) throw new Error('未知的编辑模式。');
-  const nextMode = markdown ? mode : 'source';
-  await editorCommand(mode => {
+function updateEditorVisibility() {
+  editor.setVisible(!overlayVisible && Boolean(activeId || agentVisible));
+}
+
+function setAgentVisibility(visible) {
+  if (agentVisible === visible) return;
+  agentVisible = visible;
+  updateEditorVisibility();
+  publish();
+}
+
+async function toggleAgent() {
+  await editorReady;
+  const visible = await editorCommand(async () => {
+    if (!window.mdaiEditorHost) throw new Error('无法初始化 AI 侧栏。');
+    const { store, workbench } = window.ctx;
+    const panel = workbench.ContentRightSide;
+    const name = 'codex-sidebar';
+    if (store.state.showContentRightSide && store.state.currentRightSidePanel === name) {
+      panel.hide();
+      return false;
+    }
+    const deadline = Date.now() + 8000;
+    while (!panel.getAllPanels().some(item => item.name === name)) {
+      if (Date.now() >= deadline) throw new Error('无法加载 AI 侧栏，请重启 MdAI 后重试。');
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
+    panel.show(name);
+    return true;
+  });
+  setAgentVisibility(visible);
+}
+
+async function applyEditorLayout(note, mode, editing) {
+  await editorCommand(async (mode, editing, file) => {
     const ctx = window.ctx;
+    const setEditMode = window.__newApp3SetEditMode;
+    if (editing) {
+      if (!setEditMode?.(true, [file], file.path)) throw new Error('无法进入编辑模式。');
+    } else {
+      setEditMode?.(false, [], null);
+    }
     const state = ctx.store.state;
     state.showSide = false;
-    state.showEditor = mode !== 'preview';
-    state.showView = mode !== 'source';
+    state.showEditor = editing || mode !== 'preview';
+    state.showView = editing || mode !== 'source';
     ctx.layout.emitResize();
-    if (mode !== 'source') ctx.lib.vue.nextTick(() => ctx.view.render());
-  }, nextMode);
+    await ctx.lib.vue.nextTick();
+    if (editing) ctx.editor.getEditor()?.focus();
+    if (state.showView) ctx.view.render();
+  }, mode, editing, { path: note.path, title: note.name });
+}
+
+async function setMode(mode) {
+  if (!activeId || editMode) return;
+  if (!['source', 'preview', 'split'].includes(mode)) throw new Error('未知的显示方式。');
+  const nextMode = markdown ? mode : 'source';
+  await applyEditorLayout(library.note(activeId), nextMode, false);
   activeMode = nextMode;
   tabs = tabs.map(tab => tab.id === activeId ? { ...tab, mode: nextMode } : tab);
+}
+
+async function toggleEditMode() {
+  if (!activeId || !markdown) return;
+  const editing = !editMode;
+  await applyEditorLayout(library.note(activeId), activeMode, editing);
+  editMode = editing;
 }
 
 async function openNote(id) {
@@ -120,13 +187,18 @@ async function openNote(id) {
       }
       return ctx.doc.isMarkdownFile(file);
     }, note.path, process.platform === 'win32');
+    const existing = tabs.find(tab => tab.id === id);
+    const nextMode = result ? (existing?.mode ?? 'source') : 'source';
+    const editing = result && editMode;
+    await applyEditorLayout(note, nextMode, editing);
     markdown = result;
     activeId = id;
-    const existing = tabs.find(tab => tab.id === id);
-    if (!existing) tabs = [...tabs, { ...note, mode: 'source' }];
-    await setMode(existing?.mode ?? 'source');
+    activeMode = nextMode;
+    editMode = editing;
+    if (!existing) tabs = [...tabs, { ...note, mode: nextMode }];
+    updateEditorVisibility();
   } catch (error) {
-    editor.setVisible(Boolean(activeId));
+    updateEditorVisibility();
     throw error;
   }
 }
@@ -142,9 +214,16 @@ async function closeTab(id) {
     const next = tabs[index + 1] ?? tabs[index - 1];
     await editorCommand(() => window.ctx.doc.switchDoc(null));
     activeId = null;
-    editor.setVisible(false);
+    updateEditorVisibility();
     tabs = tabs.filter(tab => tab.id !== id);
-    if (next) await openNote(next.id);
+    try {
+      if (next) await openNote(next.id);
+    } finally {
+      if (!activeId && editMode) {
+        editMode = false;
+        await editorCommand(() => { window.__newApp3SetEditMode?.(false, [], null); });
+      }
+    }
     return;
   }
   tabs = tabs.filter(tab => tab.id !== id);
@@ -158,7 +237,20 @@ async function importNotes(paths, categoryId, openFirst = false) {
   return `已添加 ${added} 个文件${skipped.length ? `，跳过 ${skipped.length} 项` : ''}。`;
 }
 
+function isEditorMainFrame(event) {
+  const frame = event.senderFrame;
+  if (event.sender !== editor?.webContents || frame?.parent !== null) return false;
+  const url = URL.parse(frame.url);
+  return url?.origin === origin && url.pathname === '/' && url.searchParams.get('pmaster') === '1';
+}
+
 function installCommands() {
+  ipcMain.on('workspace:agent-token', event => {
+    event.returnValue = isEditorMainFrame(event) ? codexToken : null;
+  });
+  ipcMain.on('workspace:agent-visibility', (event, visible) => {
+    if (isEditorMainFrame(event) && typeof visible === 'boolean') setAgentVisibility(visible);
+  });
   const commands = {
     'snapshot': () => undefined,
     'import-files': async categoryId => {
@@ -181,8 +273,13 @@ function installCommands() {
     'open-note': openNote,
     'close-tab': closeTab,
     'save-note': async () => { await saveNote(); return '已检查保存状态。'; },
-    'set-overlay': visible => editor.setVisible(!visible && Boolean(activeId)),
+    'set-overlay': visible => {
+      overlayVisible = Boolean(visible);
+      updateEditorVisibility();
+    },
+    'toggle-agent': toggleAgent,
     'set-mode': setMode,
+    'toggle-edit-mode': toggleEditMode,
     'save-category': data => library.saveCategory(data),
     'remove-category': id => library.removeCategory(id),
     'move-note': (id, categoryId) => library.moveNote(id, categoryId),
@@ -229,7 +326,9 @@ function createWindow() {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.setVisualZoomLevelLimits(1, 1);
-  editor = new WebContentsView({ webPreferences: { sandbox: true, partition: 'mdai-editor' } });
+  editor = new WebContentsView({
+    webPreferences: { sandbox: true, partition: 'mdai-editor', preload: path.join(__dirname, 'editor-preload.cjs') },
+  });
   window.contentView.addChildView(editor);
   editor.setVisible(false);
   safeEditorNavigation(editor.webContents);
@@ -265,6 +364,15 @@ function createWindow() {
       }
       check();
     }));
+    await editorCommand(() => {
+      const { store } = window.ctx;
+      if (!window.mdaiEditorHost) return;
+      store.watch(
+        () => store.state.showContentRightSide && store.state.currentRightSidePanel === 'codex-sidebar',
+        visible => window.mdaiEditorHost.reportAgentVisibility(visible),
+        { immediate: true },
+      );
+    });
   });
   void editorReady.catch(error => publish(error.message));
   return window.loadFile(shellPage);
@@ -295,9 +403,21 @@ else {
     window?.focus();
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => {
-    library?.close();
-    void stopService?.().catch(console.error);
+  let shutdown;
+  let shutdownComplete = false;
+  app.on('will-quit', event => {
+    if (shutdownComplete) return;
+    event.preventDefault();
+    shutdown ??= Promise.resolve().then(async () => {
+      try {
+        await stopService?.();
+      } finally {
+        library?.close();
+      }
+    }).catch(console.error).finally(() => {
+      shutdownComplete = true;
+      app.quit();
+    });
   });
   void app.whenReady().then(start).catch(error => {
     console.error(error);

@@ -1,6 +1,6 @@
 {
   "name": "mdai",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Local Markdown notebook for macOS and Windows",

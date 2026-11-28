@@ -128,6 +128,32 @@ function systemKeychain(method, agentId, key) {
   })
 }
 
+export function createSafeStorageKeychain(directory, safeStorage) {
+  return async (method, agentId, key) => {
+    checkedAuthAgent(agentId)
+    const file = join(directory, `${agentId}.key`)
+    if (method === 'delete') {
+      await rm(file, { force: true })
+      return
+    }
+    if (method !== 'set') {
+      const ciphertext = await readOptional(file, maxSettingsBytes)
+      if (method === 'has') return ciphertext !== null
+      if (ciphertext === null) return null
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据加密不可用。')
+      try {
+        const decoded = safeStorage.decryptString(Buffer.from(ciphertext, 'base64'))
+        if (validApiKey(decoded)) return decoded
+      } catch { /* Report a corrupted or unreadable credential uniformly. */ }
+      throw new Error('无法读取系统加密的 API 密钥，请重新保存。')
+    }
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据加密不可用。')
+    const ciphertext = safeStorage.encryptString(key).toString('base64')
+    await mkdir(directory, { recursive: true, mode: 0o700 })
+    await writeAtomically(file, ciphertext)
+  }
+}
+
 export function createPanelSettingsStore(directory, keychain = systemKeychain) {
   const file = join(directory, 'panel-settings.json')
   const legacyBackend = join(directory, 'preferred-agent')

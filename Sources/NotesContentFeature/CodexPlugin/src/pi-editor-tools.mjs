@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The temporary Pi wrapper follows zotero-mcp/plugin/src/agent/runtime.ts.
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import process from 'node:process'
 
 const extensionSource = String.raw`
 function parameters(schema) {
@@ -54,9 +55,8 @@ function quote(value) {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
-export function preparePiEditor(cwd, cli, declaration, tools) {
+export function preparePiEditor(cwd, cli, declaration, tools, env) {
   const extension = join(cwd, 'newapp4-editor-tools.ts')
-  const wrapper = join(cwd, 'newapp4-pi.sh')
   const agentSettingsDir = join(cwd, '.pi')
   mkdirSync(agentSettingsDir, { mode: 0o700 })
   writeFileSync(join(agentSettingsDir, 'settings.json'), JSON.stringify({ quietStartup: true, enableSkillCommands: false }), { mode: 0o600 })
@@ -68,9 +68,34 @@ export function preparePiEditor(cwd, cli, declaration, tools) {
     extensionSource,
   ].join('\n'), { mode: 0o600 })
   const names = editorTools.map(tool => tool.piName).join(',')
-  const args = [cli, '--no-extensions', '--extension', extension, '--tools', names,
+  if (process.platform === 'win32') {
+    const wrapper = 'newapp4-pi.cmd'
+    // The ACP adapter starts one command and supplies its own RPC arguments. Keep file paths out of the batch source.
+    const options = '--no-extensions --extension "%MDAI_PI_EXTENSION%" --tools "%MDAI_PI_TOOLS%" --no-skills --no-prompt-templates --no-context-files --no-session'
+    writeFileSync(join(cwd, wrapper), [
+      '@echo off',
+      'setlocal DisableDelayedExpansion',
+      'if not defined MDAI_PI_ENTRY goto native',
+      `"%MDAI_PI_CLI%" "%MDAI_PI_ENTRY%" ${options} %*`,
+      'exit /b %ERRORLEVEL%',
+      ':native',
+      `"%MDAI_PI_CLI%" ${options} %*`,
+      'exit /b %ERRORLEVEL%',
+      '',
+    ].join('\r\n'), { mode: 0o700 })
+    return {
+      PATH: [cwd, env.PATH].filter(Boolean).join(delimiter),
+      PI_ACP_PI_COMMAND: wrapper,
+      MDAI_PI_CLI: cli.command,
+      MDAI_PI_ENTRY: cli.args[0] ?? '',
+      MDAI_PI_EXTENSION: extension,
+      MDAI_PI_TOOLS: names,
+    }
+  }
+  const wrapper = join(cwd, 'newapp4-pi.sh')
+  const args = [cli.command, ...cli.args, '--no-extensions', '--extension', extension, '--tools', names,
     '--no-skills', '--no-prompt-templates', '--no-context-files', '--no-session']
   const command = args.map(quote).join(' ')
   writeFileSync(wrapper, `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o700 })
-  return wrapper
+  return { PI_ACP_PI_COMMAND: wrapper }
 }

@@ -133,13 +133,21 @@ function render() {
   });
   $('tabs').replaceChildren(...tabs);
   $('tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  $('empty').hidden = Boolean(active);
+  $('empty').hidden = Boolean(active || state.agentVisible);
   $('save-note').disabled = !active;
+  const agent = $('toggle-agent');
+  agent.setAttribute('aria-pressed', String(Boolean(state.agentVisible)));
+  agent.title = state.agentVisible ? '隐藏 AI 侧栏' : '打开 AI 侧栏';
   $('note-menu').hidden = !active;
   $('location').textContent = active?.path ?? '笔记工作区';
   $('location').title = active?.path ?? '';
+  const edit = $('edit-mode');
+  edit.disabled = !active || !state.markdown;
+  edit.textContent = state.editMode ? '退出编辑' : '编辑模式';
+  edit.title = state.editMode ? '恢复进入编辑模式前的显示方式' : '打开实时预览与源码编辑工作台';
+  edit.setAttribute('aria-pressed', String(Boolean(state.editMode)));
   for (const mode of modeButtons) {
-    mode.disabled = !active || (!state.markdown && mode.dataset.mode !== 'source');
+    mode.disabled = !active || state.editMode || (!state.markdown && mode.dataset.mode !== 'source');
     mode.setAttribute('aria-pressed', String(Boolean(active) && mode.dataset.mode === state.activeMode));
   }
 }
@@ -186,6 +194,7 @@ bind('import-files', () => run('import-files', selectedCategory));
 bind('empty-import', () => run('import-files', selectedCategory));
 bind('import-folder', () => run('import-folder', selectedCategory));
 bind('save-note', () => run('save-note'));
+bind('toggle-agent', () => run('toggle-agent'));
 bind('add-category', () => editCategory());
 bind('rename-category', () => editCategory(state.categories.find(category => category.id === selectedCategory)));
 bind('reveal-note', () => run('reveal-note', state.activeId));
@@ -210,6 +219,7 @@ bind('remove-category', async () => {
   if (await confirm('移除分类', '分类中的文件入口和子分类将移至上一级。')) await run('remove-category', id);
 });
 
+bind('edit-mode', () => run('toggle-edit-mode'));
 modeButtons.forEach(mode => mode.addEventListener('click', () => run('set-mode', mode.dataset.mode)));
 filter.addEventListener('input', renderLibrary);
 document.addEventListener('click', event => {

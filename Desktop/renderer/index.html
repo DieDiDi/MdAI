@@ -33,12 +33,14 @@
     <div id="tabs" role="tablist" aria-label="打开的笔记"></div>
     <div class="toolbar">
       <div id="location" aria-live="polite">笔记工作区</div>
-      <div class="modes" aria-label="编辑模式">
+      <div class="modes" role="group" aria-label="显示方式">
         <button data-mode="source" type="button">源码</button>
         <button data-mode="preview" type="button">预览</button>
         <button data-mode="split" type="button">并排</button>
       </div>
+      <button id="edit-mode" type="button" aria-pressed="false">编辑模式</button>
       <button id="save-note" type="button">保存</button>
+      <button id="toggle-agent" type="button" aria-pressed="false" title="打开 AI 侧栏">AI 侧栏</button>
       <details id="note-menu">
         <summary aria-label="当前文件操作" title="当前文件操作">⋯</summary>
         <div class="menu note-menu">

@@ -59,7 +59,7 @@ import store from '@fe/support/store'
 import type { CustomEditor } from '@fe/types'
 type PreviewFile = { path: string; title: string }
 type EditModeWindow = Window & {
-  __newApp3SetEditMode?: (enabled: boolean, files: PreviewFile[], activePath?: string | null) => void
+  __newApp3SetEditMode?: (enabled: boolean, files: PreviewFile[], activePath?: string | null) => boolean
 }
 
 let resizeOrigin: any = null
@@ -94,10 +94,11 @@ export default defineComponent({
       ['contentRightSide', contentRightSide],
     ] as const
 
-    function setEditMode (enabled: boolean, files: PreviewFile[], path?: string | null) {
-      if (!Array.isArray(files)) return
-      activeFile.value = enabled === true && typeof path === 'string' && path.startsWith('/')
-        ? files.find(file => file?.path === path) ?? null
+    function setEditMode (enabled: boolean, files: PreviewFile[], activePath?: string | null) {
+      if (!Array.isArray(files)) return false
+      const isAbsolute = typeof activePath === 'string' && /^(?:\/|[a-z]:[/\\]|\\\\)/i.test(activePath)
+      activeFile.value = enabled === true && isAbsolute
+        ? files.find(file => file?.path === activePath) ?? null
         : null
       const useEditMode = activeFile.value !== null
       if (useEditMode && !editMode.value) {
@@ -117,6 +118,7 @@ export default defineComponent({
           })
         }
       }
+      return useEditMode
     }
 
     watch([editMode, showEditor, showView, presentation, () => store.state.editor, () => store.state.previewer], () => {

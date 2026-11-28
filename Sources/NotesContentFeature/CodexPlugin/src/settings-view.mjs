@@ -135,6 +135,7 @@ export function createSettingsView(host, options = {}) {
     }
     const mode = settings.auth?.[backend] ?? 'subscription'
     const name = label(backend)
+    const mac = isMac()
     const id = `api-key:${backend}`
     const input = h('input.input', {
       type: 'password', autocomplete: 'off', spellcheck: 'false',
@@ -153,7 +154,7 @@ export function createSettingsView(host, options = {}) {
         keyDrafts.delete(backend)
         catalogs.delete(backend)
         options.changed?.()
-        flash(t(value === null ? 'settings.key.removed' : 'settings.key.saved'))
+        flash(t(value === null ? 'settings.key.removed' : mac ? 'settings.key.saved' : 'settings.key.savedEncrypted'))
         void refreshStatuses()
       } catch (error) {
         flash(t('settings.key.saveFailed', { error: errMessage(error) }), true)
@@ -180,9 +181,9 @@ export function createSettingsView(host, options = {}) {
           h('div.keyrow__f', null, input,
             h('button.btn.btn--sm.btn--solid', { type: 'button', disabled: pendingKeys.has(backend), onclick: () => void changeKey(input.value.trim()) }, t('common.save'))),
           keys.get(backend) ? h('div.keyrow__s', null,
-            h('span.keyrow__ok', null, icon('check'), t('settings.key.inKeychain')),
+            h('span.keyrow__ok', null, icon('check'), t(mac ? 'settings.key.inKeychain' : 'settings.key.encrypted')),
             h('button.lnk', { type: 'button', disabled: pendingKeys.has(backend), onclick: () => void changeKey(null) }, t('common.remove'))) : null,
-          hint('密钥保存在 macOS 系统钥匙串。')))
+          hint(mac ? '密钥保存在 macOS 系统钥匙串。' : '密钥由 Windows 系统加密后保存在本机。')))
   }
 
   function agent(settings) {

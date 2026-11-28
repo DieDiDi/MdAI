@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createPanelSettingsStore } from '../src/panel-settings-store.mjs'
+import { createPanelSettingsStore, createSafeStorageKeychain } from '../src/panel-settings-store.mjs'
 
 async function fixture(t, keychain) {
   const directory = await mkdtemp(join(tmpdir(), 'pmaster4-settings-test-'))
@@ -67,4 +67,38 @@ test('stores bounded data images separately and clears them when resetting setti
   const defaults = await store.reset()
   assert.equal(defaults.backend, 'codex')
   assert.equal(await store.getBackgroundImage(), null)
+})
+
+test('persists only ciphertext through Electron safeStorage and restores credentials after reopening', async t => {
+  const { directory } = await fixture(t)
+  const key = 'fixture-key'
+  const encrypted = Buffer.from('fixture ciphertext', 'utf8')
+  let available = true
+  const safeStorage = {
+    isEncryptionAvailable: () => available,
+    encryptString(value) {
+      assert.equal(value, key)
+      return encrypted
+    },
+    decryptString(value) {
+      assert.deepEqual(value, encrypted)
+      return key
+    },
+  }
+  const newStore = () => createPanelSettingsStore(directory, createSafeStorageKeychain(directory, safeStorage))
+  const store = newStore()
+  await store.set({ auth: { 'claude-code': 'api-key' } })
+  await store.setApiKey('claude-code', key)
+  const file = join(directory, 'claude-code.key')
+  assert.equal(await readFile(file, 'utf8'), encrypted.toString('base64'))
+  assert(!String(await readFile(join(directory, 'panel-settings.json'))).includes(key))
+  const reopened = newStore()
+  assert.equal(await reopened.hasApiKey('claude-code'), true)
+  assert.deepEqual(await reopened.authOptions('claude-code'), { mode: 'api-key', key })
+  available = false
+  await assert.rejects(reopened.setApiKey('claude-code', key), /系统凭据加密不可用/)
+  await assert.rejects(reopened.authOptions('claude-code'), /系统凭据加密不可用/)
+  assert.equal(await readFile(file, 'utf8'), encrypted.toString('base64'))
+  await reopened.setApiKey('claude-code', null)
+  assert.equal(await reopened.hasApiKey('claude-code'), false)
 })

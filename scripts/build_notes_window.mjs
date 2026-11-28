@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { finished } from 'node:stream/promises';
+import { bundleNotesAgent } from './bundle_notes_agent.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'Vendor/YankNote');
 const runtime = process.env.YANK_NOTE_RUNTIME || '/Applications/Yank Note.app';
 const output = path.join(root, 'build/MdAINotesRuntime.app');
-const codex = path.join(root, 'Sources/NotesContentFeature/CodexPlugin');
 const requireSource = createRequire(path.join(source, 'package.json'));
 const asar = requireSource('@electron/asar');
 if (!fs.existsSync(path.join(runtime, 'Contents/Resources/app.asar'))) {
@@ -35,28 +35,7 @@ try {
   asar.extractAll(archive, unpacked);
   fs.rmSync(path.join(unpacked, 'dist'), { recursive: true, force: true });
   fs.cpSync(path.join(source, 'dist'), path.join(unpacked, 'dist'), { recursive: true });
-  const main = path.join(unpacked, 'dist/main');
-  execFileSync(process.execPath, [path.join(codex, 'build-web.mjs'),
-    path.join(main, 'newapp3-plugins/plugin-codex-sidebar.js')], { stdio: 'inherit' });
-  const { build } = requireSource('esbuild');
-  await build({
-    stdin: {
-      contents: [
-        "export { connectAgent, connectCodex, detectAgents } from './runtime.mjs';",
-        "export { EditorError } from './editor.mjs';",
-        "export { findAgentOption } from './agent-options.mjs';",
-        "export { createSkillsStore } from './skills-store.mjs';",
-        "export { createPanelSettingsStore } from './panel-settings-store.mjs';",
-      ].join(' '),
-      resolveDir: path.join(codex, 'src'),
-      sourcefile: 'newapp3-codex-runtime.mjs',
-    },
-    bundle: true,
-    platform: 'node',
-    format: 'cjs',
-    target: 'node22',
-    outfile: path.join(main, 'newapp3-codex-runtime.cjs'),
-  });
+  await bundleNotesAgent(path.join(unpacked, 'dist/main'), resources);
   const keychainHelper = path.join(app, 'Contents/MacOS/MdAIAgentKeychain');
   const sdk = process.env.SDKROOT || execFileSync('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], { encoding: 'utf8' }).trim();
   execFileSync('xcrun', ['swiftc', '-sdk', sdk, '-O', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macosx14.0`,
@@ -70,11 +49,6 @@ try {
   metadata.main = 'dist/main/pmaster-server.js';
   fs.writeFileSync(metadataPath, JSON.stringify(metadata, null, 2));
   fs.copyFileSync(path.join(source, 'LICENSE'), path.join(resources, 'Yank-Note-LICENSE'));
-  const pluginResources = path.join(resources, 'CodexSidebar');
-  fs.mkdirSync(pluginResources);
-  fs.copyFileSync(path.join(codex, 'original/plugin-codex-sidebar.js'), path.join(pluginResources, 'plugin-codex-sidebar.js'));
-  fs.copyFileSync(path.join(codex, 'LICENSE'), path.join(pluginResources, 'LICENSE'));
-  fs.copyFileSync(path.join(codex, 'THIRD_PARTY_NOTICES.md'), path.join(pluginResources, 'THIRD_PARTY_NOTICES.md'));
   const extensions = [...fs.readFileSync(path.join(source, 'src/renderer/others/file-extensions.ts'), 'utf8')
     .matchAll(/^\s*'(\.[^']+)',?$/gm)].map(match => match[1]);
   extensions.push('.md', '.markdown', '.mdx', '.c.md');

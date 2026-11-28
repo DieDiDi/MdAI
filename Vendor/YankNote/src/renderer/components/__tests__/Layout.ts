@@ -112,10 +112,14 @@ describe('Layout', () => {
 
   test('keeps one live preview mounted while the active edit tab changes', async () => {
     mocks.args.set('pmaster', '1')
-    const files = ['alpha.md', 'beta.md'].map(title => ({
-      title,
-      path: `/fixture/${title}`,
-      docPath: `/fixture/${title}`,
+    const files = [
+      { title: 'alpha.md', path: '/fixture/alpha.md' },
+      { title: '笔记.md', path: 'C:\\Linux & Windows\\笔记.md' },
+      { title: 'archive.md', path: '\\\\host\\共享\\archive.md' },
+      { title: 'relative.md', path: 'C:relative.md' },
+    ].map(file => ({
+      ...file,
+      docPath: file.path,
       repo: '__root__',
       encrypted: false,
     }))
@@ -132,7 +136,7 @@ describe('Layout', () => {
       },
     })
     const editWindow = window as Window & {
-      __newApp3SetEditMode?: (enabled: boolean, previews: typeof files, path: string) => void
+      __newApp3SetEditMode?: (enabled: boolean, previews: typeof files, path: string) => boolean
     }
 
     try {
@@ -141,9 +145,9 @@ describe('Layout', () => {
       const previewSlot = wrapper.get('.slot-preview').element
       const editorSlot = wrapper.get('.slot-editor').element
 
-      for (const file of [files[0], files[1], files[0]]) {
+      for (const file of [files[0], files[1], files[2], files[0]]) {
         mocks.storeState.currentFile = currentFile(file)
-        setEditMode(true, files, file.path)
+        expect(setEditMode(true, files, file.path)).toBe(true)
         await nextTick()
 
         expect(wrapper.classes()).toContain('newapp3-edit-mode')
@@ -156,7 +160,8 @@ describe('Layout', () => {
         expect(wrapper.get('.slot-editor').element).toBe(editorSlot)
       }
 
-      setEditMode(false, [], '')
+      expect(setEditMode(true, files, files[3].path)).toBe(false)
+      expect(setEditMode(false, [], '')).toBe(false)
       await nextTick()
       expect(wrapper.classes()).not.toContain('newapp3-edit-mode')
       expect(wrapper.find('.newapp3-preview-name').exists()).toBe(false)
