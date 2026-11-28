@@ -119,12 +119,18 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   const previewLine = await editor(`(() => {
     const surface = window.ctx.view.getViewDom();
     const paragraph = [...surface.querySelectorAll('p')].find(node => node.textContent === '预览定位样例');
-    if (!paragraph?.firstChild) throw new Error('Missing live preview text');
+    if (!paragraph) throw new Error('Missing live preview text');
     paragraph.scrollIntoView({ block: 'center' });
+    const walker = paragraph.ownerDocument.createTreeWalker(paragraph, 4);
+    let text;
+    do { text = walker.nextNode(); } while (text && !text.data.includes('预览定位样例'));
+    if (!text) throw new Error('Missing preview text node');
+    const offset = text.data.indexOf('预览定位样例');
     const range = paragraph.ownerDocument.createRange();
-    range.setStart(paragraph.firstChild, 0);
-    range.setEnd(paragraph.firstChild, paragraph.firstChild.length);
+    range.setStart(text, offset);
+    range.setEnd(text, offset + '预览定位样例'.length);
     const box = range.getBoundingClientRect();
+    if (box.width <= 1) throw new Error('The preview selection is not visible');
     const frame = paragraph.ownerDocument.defaultView.frameElement?.getBoundingClientRect();
     window.__mdaiTestPreviewEvents = [];
     for (const type of ['pointerdown', 'pointerup']) paragraph.ownerDocument.addEventListener(type, event => {

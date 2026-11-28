@@ -449,8 +449,8 @@ function createPluginHost({ window, profile, editor, registerNote, onChange, ser
     async dispose() {
       if (disposed) return;
       disposed = true;
-      ipcMain.removeHandler(invokeChannel);
-      await Promise.all([...panels.keys()].map(close));
+      try { await Promise.all([...panels.keys()].map(close)); }
+      finally { ipcMain.removeHandler(invokeChannel); }
     },
   };
 }
