@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -20,7 +21,7 @@ async function writeCommand(bin, name, code) {
 test("Codex reports private bridge states, installs the pinned package once, and refreshes its catalog on Windows", {
   skip: process.platform !== "win32", timeout: 35_000,
 }, async (t) => {
-  const scratch = await mkdtemp(join(tmpdir(), "notes-codex-bridge-"));
+  const scratch = realpathSync.native(await mkdtemp(join(tmpdir(), "notes-codex-bridge-")));
   const bin = join(scratch, "Agent tools & 测试");
   const dataDir = join(scratch, "Notes Agent & 笔记");
   const bridges = join(dataDir, "bridges");

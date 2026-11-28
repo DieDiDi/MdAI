@@ -143,7 +143,7 @@ async function install(opts: EnsureBridgeOpts): Promise<BridgeLocation> {
   const have = await locateBridge(spawner, env, node, bridgeDir, spec);
   if (have) return have;
 
-  const npm = opts.resolveNpm?.(env);
+  const npm = opts.resolveNpm?.(opts.env);
   const command = opts.resolveNpm ? npm?.command : await findBinary(spawner, env, "npm");
   if (!command) throw new Error(`npm was not found on your PATH, so ${spec.label}'s bridge (${spec.pkg}) cannot be installed. Install Node.js (it includes npm).`);
 
