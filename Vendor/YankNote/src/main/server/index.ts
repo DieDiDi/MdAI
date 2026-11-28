@@ -565,7 +565,7 @@ const readme = async (ctx: any, next: any) => {
 
 const bundledCodexPluginName = 'plugin-codex-sidebar.js'
 
-const userPlugin = async (ctx: any, next: any, embedded: boolean) => {
+const userPlugin = async (ctx: any, next: any, embedded: boolean, withCodex: boolean) => {
   if (ctx.path.startsWith('/api/plugins')) {
     ctx.type = 'application/javascript; charset=utf-8'
 
@@ -573,8 +573,8 @@ const userPlugin = async (ctx: any, next: any, embedded: boolean) => {
       return `;(async function () {; // ===== ${name} =====\n${source}\n;})(); // ===== end =====\n\n`
     }
     let code = ''
-    if (embedded) {
-      noCache(ctx)
+    if (embedded) noCache(ctx)
+    if (embedded && withCodex) {
       const pathToPlugin = path.join(__dirname, '../newapp3-plugins', bundledCodexPluginName)
       code = wrapPlugin(bundledCodexPluginName, await fs.readFile(pathToPlugin))
     }
@@ -949,7 +949,7 @@ const server = (port = 3000, { embedded = false, codex }: {
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, convertFile))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, searchFile))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, readme))
-  app.use(async (ctx: any, next: any) => await wrapper(ctx, next, (ctx: any, next: any) => userPlugin(ctx, next, embedded)))
+  app.use(async (ctx: any, next: any) => await wrapper(ctx, next, (ctx: any, next: any) => userPlugin(ctx, next, embedded, Boolean(codex))))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, customCss))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, userExtension))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, premiumManage))

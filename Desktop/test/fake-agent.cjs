@@ -24,7 +24,7 @@ if (args.join(' ') === 'login status') {
     assert.equal(response.status, 200);
     const payload = await response.json();
     const result = JSON.parse(payload.result.content[0].text);
-    assert.equal(payload.result.isError, false, JSON.stringify(result));
+    assert.ok(!payload.result.isError, JSON.stringify(result));
     return result;
   }
 
@@ -33,23 +33,15 @@ if (args.join(' ') === 'login status') {
     if (method === 'initialize') {
       send({ id, result: { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } } } });
     } else if (method === 'session/new') {
-      editor = params.mcpServers.find(server => server.name === 'yank_note_editor');
-      assert.ok(editor);
+      editor = params.mcpServers.find(server => server.name === 'pmaster_note_editor');
       send({ id, result: { sessionId, modes: { currentModeId: 'read-only' } } });
     } else if (method === 'session/prompt') {
       const prompt = params.prompt[0].text;
-      const line = prompt.split('\n').find(line => line.startsWith('{"taskId":'));
-      const { taskId } = JSON.parse(line);
-      const context = await callEditor('get_editor_context', { taskId });
-      assert.equal(context.document.name, '笔记 A.md');
-      assert.equal(context.scope, 'document');
-      const { text, revision } = await callEditor('read_document', { taskId, startLine: 1, endLine: 1 });
-      assert.equal(text, '# 手动编辑成功');
-      const result = await callEditor('apply_edits', {
-        taskId, revision, operationId: 'mdai-test-title',
-        edits: [{ start: 0, end: text.length, expected: text, text: '# Agent 修改成功' }],
-      });
-      assert.equal(result.changes.length, 1);
+      assert.ok(editor, 'The Notes Agent session did not receive its editor tool.');
+      assert.match(prompt, /笔记 A\.md/);
+      assert.match(prompt, /\*\*格式文本\*\*/);
+      const result = await callEditor('replace_range', { text: '# Agent 修改成功\n\n**格式文本**\n\n预览定位样例\n' });
+      assert.deepEqual(result, { applied: true });
       const descendant = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 90_000)'], { stdio: 'ignore', windowsHide: true });
       assert.ok(descendant.pid);
       await writeFile(join(process.env.MDAI_SMOKE_DIRECTORY, 'agent-descendant.txt'), String(descendant.pid));

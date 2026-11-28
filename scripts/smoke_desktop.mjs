@@ -20,6 +20,9 @@ try {
   const environment = { ...process.env, MDAI_SMOKE_DIRECTORY: scratch };
   delete environment.ELECTRON_RUN_AS_NODE;
   delete environment.NODE_OPTIONS;
+  const scriptSettings = path.join(scratch, 'profile', 'PluginData', 'notes-scripts');
+  fs.mkdirSync(scriptSettings, { recursive: true });
+  fs.writeFileSync(path.join(scriptSettings, 'host-settings.json'), JSON.stringify({ directory: fs.realpathSync(scratch) }));
   const bin = path.join(scratch, 'Agent test bin');
   fs.mkdirSync(bin);
   const fixture = path.join(bin, 'fake-agent.cjs');
@@ -35,6 +38,8 @@ try {
   }
   delete environment.MDAI_CODEX_PATH;
   delete environment.MDAI_ACP_PATH;
+  delete environment.NOTES_AGENT_CODEX_PATH;
+  delete environment.NOTES_AGENT_CODEX_ACP;
   const pathKey = Object.keys(environment).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
   environment[pathKey] = [bin, path.dirname(process.execPath), environment[pathKey] ?? ''].join(path.delimiter);
   if (release) {

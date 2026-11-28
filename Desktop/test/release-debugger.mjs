@@ -39,23 +39,28 @@ async function connect(url) {
     for (const waiter of pending.values()) waiter.reject(new Error('The test browser debugger disconnected.'));
     pending.clear();
   });
+  async function send(method, params) {
+    const id = ++nextId;
+    const waiter = Promise.withResolvers();
+    pending.set(id, waiter);
+    let timer;
+    try {
+      socket.send(JSON.stringify({ id, method, params }));
+      return await Promise.race([waiter.promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out sending ${method} to the test page.`)), 35_000);
+      })]);
+    } finally {
+      pending.delete(id);
+      clearTimeout(timer);
+    }
+  }
   return {
+    send,
     async evaluate(expression) {
-      const id = ++nextId;
-      const waiter = Promise.withResolvers();
-      pending.set(id, waiter);
-      let timer;
-      try {
-        socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
-        const { result, exceptionDetails } = await Promise.race([waiter.promise, new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Timed out evaluating the test page.')), 35_000);
-        })]);
-        if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-        return result.value;
-      } finally {
-        pending.delete(id);
-        clearTimeout(timer);
-      }
+      const params = { expression, awaitPromise: true, returnByValue: true };
+      const { result, exceptionDetails } = await send('Runtime.evaluate', params);
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
     },
     close: () => socket.close(),
   };
@@ -77,19 +82,32 @@ export async function testRelease(executable, directory, env) {
       const data = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
       return /^\d+/.exec(data)?.[0];
     }));
-    const targets = await stillRunning(waitFor('the workspace and editor windows', async () => {
+    const pageTargets = async () => {
       try {
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
-        const pages = await response.json();
-        const shell = pages.find(page => page.url.startsWith('file:') && page.url.endsWith('/renderer/index.html'));
-        const editor = pages.find(page => page.url.startsWith('http://127.0.0.1:') && new URL(page.url).searchParams.get('pmaster') === '1');
-        if (shell?.webSocketDebuggerUrl && editor?.webSocketDebuggerUrl) return [shell, editor];
-      } catch { /* Chromium may not have exposed the page targets yet. */ }
+        return await response.json();
+      } catch {
+        return [];
+      }
+    };
+    const targets = await stillRunning(waitFor('the workspace and editor windows', async () => {
+      const pages = await pageTargets();
+      const shell = pages.find(page => page.url.startsWith('file:') && page.url.endsWith('/renderer/index.html'));
+      const editor = pages.find(page => page.url.startsWith('http://127.0.0.1:') && new URL(page.url).searchParams.get('pmaster') === '1');
+      if (shell?.webSocketDebuggerUrl && editor?.webSocketDebuggerUrl) return [shell, editor];
     }));
     for (const target of targets) clients.push(await connect(target.webSocketDebuggerUrl));
     const [shell, editor] = clients.map(client => client.evaluate);
-    await stillRunning(waitFor('the app toolbar', () => shell('!!(window.workspace && document.querySelector("#toggle-agent"))')));
-    await stillRunning(workspace.exerciseWorkspace({ directory, shell, editor }));
+    async function pluginPage(id) {
+      const target = await stillRunning(waitFor(`the ${id} plugin`, async () => (await pageTargets())
+        .find(page => page.webSocketDebuggerUrl && workspace.isPluginPage(id, page.url))));
+      const client = await connect(target.webSocketDebuggerUrl);
+      clients.push(client);
+      return client.evaluate;
+    }
+    await stillRunning(waitFor('the app toolbar', () => shell('!!(window.workspace && document.querySelector("#plugin-rail"))')));
+    const sendInput = params => clients[1].send('Input.dispatchMouseEvent', params);
+    await stillRunning(workspace.exerciseWorkspace({ directory, shell, editor, pluginPage, sendInput }));
     try { await shell('window.close()'); } catch { /* Closing the window may disconnect DevTools first. */ }
     const closed = await Promise.race([exited.then(() => true), delay(8000, false, { ref: false })]);
     if (!closed || application.exitCode !== 0) throw new Error('The installed app did not shut down cleanly.');

@@ -64,9 +64,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: Vendor/YankNote/package-lock.json
+          cache-dependency-path: |
+            Vendor/YankNote/package-lock.json
+            Plugins/NotesAgent/package-lock.json
       - run: npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
+      - run: npm ci --prefix Plugins/NotesAgent
       - run: npm test
+      - run: node --test Plugins/NotesAgent/test/windows-runtime.test.mjs
       - run: node --test Sources/NotesContentFeature/CodexPlugin/test/agent-backends.test.mjs Sources/NotesContentFeature/CodexPlugin/test/panel-settings-store.test.mjs
       - name: Package the portable ZIP and NSIS installer
         run: npm run package:win:installer

@@ -5,11 +5,11 @@ MdAI 是一款本地 Markdown 笔记应用。把已有文件或文件夹加入�
 | 平台 | 支持范围 | 构建产物 |
 | --- | --- | --- |
 | macOS | macOS 14 及以上，Apple Silicon 或 Intel。原生窗口、笔记管理、脚本和 Agent 插件。 | `build/MdAI.app`、`build/MdAI-macOS-<arch>.zip` |
-| Windows | Windows x64。Markdown 导入、分类、搜索、标签页、源码与预览、编辑模式和 Agent 侧栏。 | `build/MdAI-Windows-x64-1.0.1.zip`、`build/windows-installer/MdAI-Windows-x64-1.0.1-Setup.exe` |
+| Windows | Windows x64。Markdown 导入、分类、搜索、标签页、源码与预览、编辑模式，以及内置的「笔记 Agent」和「笔记脚本」插件。 | `build/MdAI-Windows-x64-1.0.2.zip`、`build/windows-installer/MdAI-Windows-x64-1.0.2-Setup.exe` |
 
 Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。两个平台可打开同一批 Markdown 文件，分类和文件入口目前分别保存在本机索引中。
 
-打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。点「Agent」打开 AI 侧栏，在侧栏设置中选择已安装的 Agent。Codex 需要 `codex` 和 `codex-acp` 可从系统 `PATH` 找到，使用 ChatGPT 登录时先在终端执行 `codex login`。Windows 版将应用内配置的 API 密钥交由系统加密。macOS 外置脚本插件使用原生插件宿主。
+打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。笔记分类旁的 `N` 图标打开「笔记 Agent」，`{}` 图标打开「笔记脚本」，两个面板可以同时打开。笔记 Agent 使用本机已配置的 CLI，在插件设置中选择。Codex 需要 `codex` 和 `codex-acp` 可从系统 `PATH` 找到，使用 ChatGPT 登录时先在终端执行 `codex login`。在笔记脚本里选择工作目录后，也可以直接创建 Markdown 文件。
 
 ## 从源码构建
 
@@ -17,6 +17,7 @@ Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环�
 
 ```sh
 npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
+npm ci --prefix Plugins/NotesAgent
 ```
 
 ### macOS
@@ -24,7 +25,6 @@ npm ci --prefix Vendor/YankNote --ignore-scripts --legacy-peer-deps
 需要 Xcode 或 Command Line Tools，以及和本机架构匹配的 [Yank Note 3.93.1](https://github.com/purocean/yn/releases/tag/v3.93.1)。构建从该版本获取 Electron 和原生组件，并重新构建本仓库中的编辑器源码。安装在其他位置时设置 `YANK_NOTE_RUNTIME`，需要手工选择 SDK 时向 `make` 传入 `SDK_PATH`。
 
 ```sh
-npm ci --prefix Plugins/NotesAgent
 make test
 make package-mac
 open build/MdAI.app

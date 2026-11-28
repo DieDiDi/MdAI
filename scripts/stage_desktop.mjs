@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { finished } from 'node:stream/promises';
-import { bundleNotesAgent } from './bundle_notes_agent.mjs';
+import { execFileSync } from 'node:child_process';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const editorSource = path.join(root, 'Vendor', 'YankNote');
@@ -23,16 +23,24 @@ export async function stageDesktop(resources, { smoke = false } = {}) {
     fs.cpSync(path.join(editorSource, 'dist'), dist, { recursive: true });
     const desktop = path.join(dist, 'main', 'desktop');
     fs.mkdirSync(desktop);
-    for (const name of ['main.cjs', 'library.cjs', 'preload.cjs', 'editor-preload.cjs', 'renderer']) {
+    for (const name of ['main.cjs', 'library.cjs', 'preload.cjs', 'editor-preload.cjs', 'plugin-editor.cjs', 'plugin-host.cjs', 'plugin-preload.cjs', 'renderer']) {
       fs.cpSync(path.join(root, 'Desktop', name), path.join(desktop, name), { recursive: true });
     }
     fs.copyFileSync(path.join(root, 'Resources', 'AppIcon.png'), path.join(desktop, 'renderer', 'icon.png'));
+    const plugins = path.join(resources, 'Plugins');
+    execFileSync(process.execPath, [path.join(root, 'scripts', 'stage_notes_plugins.mjs'), plugins], { stdio: 'inherit' });
+    fs.accessSync(path.join(plugins, 'NotesAgent', 'dist', 'bundle.js'));
+    fs.accessSync(path.join(plugins, 'NotesScripts', 'index.html'));
+    for (const [sourceName, output] of [
+      ['vendor/zotero-agent/logo.svg', 'notes-agent.svg'], ['web/rail-icon-dark.svg', 'notes-agent-dark.svg'],
+    ]) {
+      fs.copyFileSync(path.join(plugins, 'NotesAgent', sourceName), path.join(desktop, 'renderer', output));
+    }
     if (smoke) {
       for (const name of ['smoke.cjs', 'workspace-flow.cjs']) {
         fs.copyFileSync(path.join(root, 'Desktop', 'test', name), path.join(desktop, name));
       }
     }
-    await bundleNotesAgent(path.join(dist, 'main'), resources);
     const manifestPath = path.join(temp, 'package.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     if (manifest.version !== editorVersion) throw new Error(`Expected Yank Note ${editorVersion}, found ${manifest.version}`);

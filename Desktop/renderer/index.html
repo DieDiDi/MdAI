@@ -29,6 +29,17 @@
       <button id="remove-category" type="button">移除分类</button>
     </div>
   </aside>
+  <nav id="plugin-rail" aria-label="笔记插件">
+    <button id="plugin-notes-agent" type="button" data-plugin-id="notes-agent" title="笔记 Agent" aria-label="笔记 Agent" aria-pressed="false" hidden>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./notes-agent-dark.svg">
+        <img src="./notes-agent.svg" alt="" width="19" height="19">
+      </picture>
+    </button>
+    <button id="plugin-notes-scripts" type="button" data-plugin-id="notes-scripts" title="笔记脚本" aria-label="笔记脚本" aria-pressed="false" hidden>
+      <span aria-hidden="true">{}</span>
+    </button>
+  </nav>
   <main>
     <div id="tabs" role="tablist" aria-label="打开的笔记"></div>
     <div class="toolbar">
@@ -40,7 +51,6 @@
       </div>
       <button id="edit-mode" type="button" aria-pressed="false">编辑模式</button>
       <button id="save-note" type="button">保存</button>
-      <button id="toggle-agent" type="button" aria-pressed="false" title="打开 AI 侧栏">AI 侧栏</button>
       <details id="note-menu">
         <summary aria-label="当前文件操作" title="当前文件操作">⋯</summary>
         <div class="menu note-menu">
@@ -50,11 +60,21 @@
         </div>
       </details>
     </div>
-    <div id="empty" class="empty">
-      <img src="./icon.png" alt="" width="64" height="64">
-      <h1>打开一篇笔记</h1>
-      <p>从左侧选择笔记，或将 Markdown 文件拖入笔记库。</p>
-      <button id="empty-import" type="button">添加文件</button>
+    <div class="workspace-content">
+      <aside id="left-plugin" class="plugin-pane" hidden>
+        <header><strong></strong><button type="button" data-plugin-action="reload" title="重新载入插件" aria-label="重新载入插件">↻</button><button type="button" data-plugin-action="hide" title="收起插件" aria-label="收起插件">×</button></header>
+        <p class="plugin-status" role="status" hidden></p>
+      </aside>
+      <div id="empty" class="empty">
+        <img src="./icon.png" alt="" width="64" height="64">
+        <h1>打开一篇笔记</h1>
+        <p>从左侧选择笔记，或将 Markdown 文件拖入笔记库。</p>
+        <button id="empty-import" type="button">添加文件</button>
+      </div>
+      <aside id="right-plugin" class="plugin-pane" hidden>
+        <header><strong></strong><button type="button" data-plugin-action="reload" title="重新载入插件" aria-label="重新载入插件">↻</button><button type="button" data-plugin-action="hide" title="收起插件" aria-label="收起插件">×</button></header>
+        <p class="plugin-status" role="status" hidden></p>
+      </aside>
     </div>
     <output id="status" aria-live="polite" hidden></output>
   </main>

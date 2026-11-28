@@ -1,18 +1,22 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell, WebContentsView } = require('electron');
-const { randomBytes } = require('node:crypto');
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell, WebContentsView } = require('electron');
 const { mkdirSync } = require('node:fs');
 const { stat, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { once } = require('node:events');
 const { markdownExtensions, openLibrary, scanNotes } = require('./library.cjs');
+const { createPluginEditor } = require('./plugin-editor.cjs');
+const { createPluginHost } = require('./plugin-host.cjs');
 
 const sidebarWidth = 252;
+const railWidth = 36;
 const toolbarHeight = 92;
+const pluginHeaderHeight = 36;
+const minimumPanelWidth = 195;
+const minimumEditorWidth = 340;
 const shellPage = path.join(__dirname, 'renderer', 'index.html');
 const shellURL = pathToFileURL(shellPage).href;
 const formats = [{ name: 'Markdown', extensions: markdownExtensions.map(ext => ext.slice(1)) }];
-const codexToken = randomBytes(32).toString('hex');
 
 app.setName('MdAI');
 const profileOverride = app.commandLine.getSwitchValue('user-data-dir');
@@ -28,9 +32,11 @@ let library;
 let window;
 let editor;
 let editorReady;
+let pluginEditor;
+let pluginHost;
 let origin;
 let stopService;
-let agentVisible = false;
+let panelWidths = { left: 0, right: 0 };
 let overlayVisible = false;
 let activeId = null;
 let activeMode = 'source';
@@ -49,7 +55,6 @@ function serialize(action) {
 
 async function startService() {
   const notes = require('../server/index.js');
-  const { createCodexBridge } = require('../server/newapp3-codex.js');
   const { registerAction } = require('../action.js');
   const { getProxyDispatcher, newProxyDispatcher } = require('../proxy-dispatcher.js');
   const { initEnvs } = require('../envs.js');
@@ -67,26 +72,18 @@ async function startService() {
   initEnvs();
   config.set('editor.external-file-readonly', false);
   config.set('extension.auto-upgrade', false);
-  const codex = createCodexBridge(codexToken, () => {
-    const runtime = require('../newapp3-codex-runtime.cjs');
-    return {
-      ...runtime,
-      createPanelSettingsStore(directory) {
-        return runtime.createPanelSettingsStore(directory, runtime.createSafeStorageKeychain(directory, safeStorage));
-      },
-    };
-  }, path.join(notesData, 'panel'));
-  const { server } = notes.default(0, { embedded: true, codex });
+  const { server } = notes.default(0, { embedded: true });
   await once(server, 'listening');
   stopService = () => {
     server.close();
-    return Promise.allSettled([notes.killPtyProcesses(), codex.shutdown()]);
+    return notes.killPtyProcesses();
   };
   origin = `http://127.0.0.1:${server.address().port}`;
 }
 
 function snapshot(message = '') {
-  return { ...library.snapshot(), tabs, activeId, activeMode, editMode, markdown, agentVisible, message };
+  return { ...library.snapshot(), tabs, activeId, activeMode, editMode, markdown,
+    plugins: pluginHost?.snapshot() ?? [], panelWidths, message };
 }
 
 function publish(message) {
@@ -100,37 +97,39 @@ function editorCommand(code, ...args) {
   return content.executeJavaScript(`(${code})(...${values})`);
 }
 
-function updateEditorVisibility() {
-  editor.setVisible(!overlayVisible && Boolean(activeId || agentVisible));
+function layoutWorkspace() {
+  if (!window || window.isDestroyed()) return;
+  const [width, height] = window.getContentSize();
+  const x = sidebarWidth + railWidth;
+  const visible = pluginHost?.snapshot().filter(item => item.visible) ?? [];
+  const left = visible.find(item => item.slot === 'left')?.preferredWidth ?? 0;
+  const right = visible.find(item => item.slot === 'right')?.preferredWidth ?? 0;
+  const minimum = visible.length * minimumPanelWidth;
+  const extra = Math.max(0, width - x - minimumEditorWidth - minimum);
+  const desiredExtra = Math.max(0, left + right - minimum);
+  const scale = desiredExtra ? Math.min(1, extra / desiredExtra) : 1;
+  const panelWidth = preferred => preferred ? minimumPanelWidth + Math.floor((preferred - minimumPanelWidth) * scale) : 0;
+  panelWidths = { left: panelWidth(left), right: panelWidth(right) };
+  const center = Math.max(1, width - x - panelWidths.left - panelWidths.right);
+  editor.setBounds({ x: x + panelWidths.left, y: toolbarHeight, width: center, height: Math.max(1, height - toolbarHeight) });
+  editor.setVisible(!overlayVisible && Boolean(activeId));
+  const y = toolbarHeight + pluginHeaderHeight;
+  pluginHost?.setBounds({
+    left: { x, y, width: panelWidths.left, height: Math.max(1, height - y) },
+    right: { x: x + panelWidths.left + center, y, width: panelWidths.right, height: Math.max(1, height - y) },
+  }, overlayVisible);
 }
 
-function setAgentVisibility(visible) {
-  if (agentVisible === visible) return;
-  agentVisible = visible;
-  updateEditorVisibility();
+function refreshPluginLayout() {
+  if (!window || window.isDestroyed()) return;
+  const count = pluginHost?.snapshot().filter(item => item.visible).length ?? 0;
+  const [width, height] = window.getSize();
+  const [contentWidth] = window.getContentSize();
+  const minimum = Math.max(740, sidebarWidth + railWidth + count * minimumPanelWidth + minimumEditorWidth + width - contentWidth);
+  window.setMinimumSize(minimum, 480);
+  if (width < minimum) window.setSize(minimum, height);
+  layoutWorkspace();
   publish();
-}
-
-async function toggleAgent() {
-  await editorReady;
-  const visible = await editorCommand(async () => {
-    if (!window.mdaiEditorHost) throw new Error('无法初始化 AI 侧栏。');
-    const { store, workbench } = window.ctx;
-    const panel = workbench.ContentRightSide;
-    const name = 'codex-sidebar';
-    if (store.state.showContentRightSide && store.state.currentRightSidePanel === name) {
-      panel.hide();
-      return false;
-    }
-    const deadline = Date.now() + 8000;
-    while (!panel.getAllPanels().some(item => item.name === name)) {
-      if (Date.now() >= deadline) throw new Error('无法加载 AI 侧栏，请重启 MdAI 后重试。');
-      await new Promise(resolve => setTimeout(resolve, 60));
-    }
-    panel.show(name);
-    return true;
-  });
-  setAgentVisibility(visible);
 }
 
 async function applyEditorLayout(note, mode, editing) {
@@ -174,6 +173,7 @@ async function openNote(id) {
   const info = await stat(note.path);
   if (!info.isFile()) throw new Error('文件已移动或被删除。');
   await editorReady;
+  if (activeId !== id) pluginEditor.invalidate();
   editor.setVisible(true);
   try {
     const result = await editorCommand(async (filePath, isWindows) => {
@@ -198,9 +198,10 @@ async function openNote(id) {
     activeMode = nextMode;
     editMode = editing;
     if (!existing) tabs = [...tabs, { ...note, mode: nextMode }];
-    updateEditorVisibility();
+    layoutWorkspace();
+    pluginHost.notifyContext();
   } catch (error) {
-    updateEditorVisibility();
+    layoutWorkspace();
     throw error;
   }
 }
@@ -214,9 +215,10 @@ async function closeTab(id) {
   if (index < 0) return;
   if (id === activeId) {
     const next = tabs[index + 1] ?? tabs[index - 1];
+    pluginEditor.invalidate();
     await editorCommand(() => window.ctx.doc.switchDoc(null));
     activeId = null;
-    updateEditorVisibility();
+    layoutWorkspace();
     tabs = tabs.filter(tab => tab.id !== id);
     try {
       if (next) await openNote(next.id);
@@ -225,6 +227,7 @@ async function closeTab(id) {
         editMode = false;
         await editorCommand(() => { window.__newApp3SetEditMode?.(false, [], null); });
       }
+      pluginHost.notifyContext();
     }
     return;
   }
@@ -239,6 +242,33 @@ async function importNotes(paths, categoryId, openFirst = false) {
   return `已添加 ${added} 个文件${skipped.length ? `，跳过 ${skipped.length} 项` : ''}。`;
 }
 
+async function registerPluginNote(file) {
+  const { files } = await scanNotes([file]);
+  if (!files.length) throw new Error('笔记已创建，但无法登记到笔记库。');
+  const { ids } = library.addNotes(files, null);
+  try {
+    await openNote(ids[0]);
+    return {};
+  } catch (error) {
+    return { warning: `笔记已加入笔记库。${error.message}` };
+  } finally {
+    publish();
+  }
+}
+
+function showPluginMenu(id) {
+  const plugin = pluginHost.snapshot().find(item => item.id === id);
+  if (!plugin) throw new Error('插件不存在。');
+  const run = method => () => void serialize(() => pluginHost[method](id)).catch(error => publish(error.message));
+  Menu.buildFromTemplate([
+    { label: plugin.visible ? '收起插件' : '打开插件', click: run('toggle') },
+    { label: '重新载入', enabled: plugin.status !== 'closed', click: run('reload') },
+    { label: '退出插件', enabled: plugin.status !== 'closed', click: run('close') },
+    { type: 'separator' },
+    { label: '打开插件目录', click: run('reveal') },
+  ]).popup({ window });
+}
+
 function isEditorMainFrame(event) {
   const frame = event.senderFrame;
   if (event.sender !== editor?.webContents || frame?.parent !== null) return false;
@@ -247,11 +277,8 @@ function isEditorMainFrame(event) {
 }
 
 function installCommands() {
-  ipcMain.on('workspace:agent-token', event => {
-    event.returnValue = isEditorMainFrame(event) ? codexToken : null;
-  });
-  ipcMain.on('workspace:agent-visibility', (event, visible) => {
-    if (isEditorMainFrame(event) && typeof visible === 'boolean') setAgentVisibility(visible);
+  ipcMain.on('workspace:plugin-context', event => {
+    if (isEditorMainFrame(event)) pluginHost?.notifyContext();
   });
   const commands = {
     'snapshot': () => undefined,
@@ -277,9 +304,11 @@ function installCommands() {
     'save-note': async () => { await saveNote(); return '已检查保存状态。'; },
     'set-overlay': visible => {
       overlayVisible = Boolean(visible);
-      updateEditorVisibility();
+      layoutWorkspace();
     },
-    'toggle-agent': toggleAgent,
+    'toggle-plugin': id => pluginHost.toggle(id),
+    'reload-plugin': id => pluginHost.reload(id),
+    'plugin-menu': showPluginMenu,
     'set-mode': setMode,
     'toggle-edit-mode': toggleEditMode,
     'save-category': data => library.saveCategory(data),
@@ -334,12 +363,12 @@ function createWindow() {
   window.contentView.addChildView(editor);
   editor.setVisible(false);
   safeEditorNavigation(editor.webContents);
-  const layout = () => {
-    const [width, height] = window.getContentSize();
-    editor.setBounds({ x: sidebarWidth, y: toolbarHeight, width: width - sidebarWidth, height: height - toolbarHeight });
-  };
-  layout();
-  window.on('resize', layout);
+  pluginEditor = createPluginEditor({ editorCommand, getActiveNote: () => activeId ? library.note(activeId) : null,
+    focusEditor: () => editor.webContents.focus() });
+  pluginHost = createPluginHost({ window, profile, editor: pluginEditor, registerNote: registerPluginNote, serialize,
+    onChange: refreshPluginLayout });
+  layoutWorkspace();
+  window.on('resize', () => { layoutWorkspace(); publish(); });
   window.on('close', event => {
     if (allowClose) return;
     event.preventDefault();
@@ -366,15 +395,7 @@ function createWindow() {
       }
       check();
     }));
-    await editorCommand(() => {
-      const { store } = window.ctx;
-      if (!window.mdaiEditorHost) return;
-      store.watch(
-        () => store.state.showContentRightSide && store.state.currentRightSidePanel === 'codex-sidebar',
-        visible => window.mdaiEditorHost.reportAgentVisibility(visible),
-        { immediate: true },
-      );
-    });
+    await pluginEditor.install();
   });
   void editorReady.catch(error => publish(error.message));
   return window.loadFile(shellPage);
@@ -412,7 +433,7 @@ else {
     event.preventDefault();
     shutdown ??= Promise.resolve().then(async () => {
       try {
-        await stopService?.();
+        await Promise.allSettled([pluginHost?.dispose(), stopService?.()]);
       } finally {
         library?.close();
       }

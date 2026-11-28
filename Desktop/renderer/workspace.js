@@ -5,6 +5,7 @@ const categoryDialog = $('category-dialog');
 const moveDialog = $('move-dialog');
 const confirmDialog = $('confirm-dialog');
 const modeButtons = [...document.querySelectorAll('[data-mode]')];
+const pluginButtons = [...document.querySelectorAll('[data-plugin-id]')];
 let state = { categories: [], notes: [], tabs: [], activeId: null };
 let selectedCategory = null;
 let busy = false;
@@ -133,11 +134,9 @@ function render() {
   });
   $('tabs').replaceChildren(...tabs);
   $('tabs').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  $('empty').hidden = Boolean(active || state.agentVisible);
+  $('empty').hidden = Boolean(active);
   $('save-note').disabled = !active;
-  const agent = $('toggle-agent');
-  agent.setAttribute('aria-pressed', String(Boolean(state.agentVisible)));
-  agent.title = state.agentVisible ? '隐藏 AI 侧栏' : '打开 AI 侧栏';
+  renderPlugins();
   $('note-menu').hidden = !active;
   $('location').textContent = active?.path ?? '笔记工作区';
   $('location').title = active?.path ?? '';
@@ -149,6 +148,31 @@ function render() {
   for (const mode of modeButtons) {
     mode.disabled = !active || state.editMode || (!state.markdown && mode.dataset.mode !== 'source');
     mode.setAttribute('aria-pressed', String(Boolean(active) && mode.dataset.mode === state.activeMode));
+  }
+}
+
+function renderPlugins() {
+  const plugins = state.plugins ?? [];
+  for (const button of pluginButtons) {
+    const plugin = plugins.find(item => item.id === button.dataset.pluginId);
+    button.hidden = !plugin;
+    if (!plugin) continue;
+    button.setAttribute('aria-pressed', String(plugin.visible));
+    button.title = plugin.name;
+  }
+  for (const slot of ['left', 'right']) {
+    const width = state.panelWidths?.[slot] ?? 0;
+    document.documentElement.style.setProperty(`--${slot}-panel-width`, `${width}px`);
+    const pane = $(`${slot}-plugin`);
+    const plugin = plugins.find(item => item.slot === slot && item.visible);
+    pane.hidden = !plugin;
+    if (!plugin) continue;
+    pane.dataset.id = plugin.id;
+    pane.querySelector('strong').textContent = plugin.name;
+    pane.querySelector('[data-plugin-action="reload"]').disabled = plugin.status === 'loading';
+    const status = pane.querySelector('.plugin-status');
+    status.hidden = plugin.status === 'ready';
+    status.textContent = plugin.status === 'error' ? plugin.error : '正在载入…';
   }
 }
 
@@ -194,7 +218,20 @@ bind('import-files', () => run('import-files', selectedCategory));
 bind('empty-import', () => run('import-files', selectedCategory));
 bind('import-folder', () => run('import-folder', selectedCategory));
 bind('save-note', () => run('save-note'));
-bind('toggle-agent', () => run('toggle-agent'));
+for (const button of pluginButtons) {
+  const id = button.dataset.pluginId;
+  button.addEventListener('click', () => run('toggle-plugin', id));
+  button.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    void run('plugin-menu', id);
+  });
+}
+for (const button of document.querySelectorAll('[data-plugin-action]')) {
+  button.addEventListener('click', () => {
+    const id = button.closest('.plugin-pane').dataset.id;
+    if (id) void run(button.dataset.pluginAction === 'reload' ? 'reload-plugin' : 'toggle-plugin', id);
+  });
+}
 bind('add-category', () => editCategory());
 bind('rename-category', () => editCategory(state.categories.find(category => category.id === selectedCategory)));
 bind('reveal-note', () => run('reveal-note', state.activeId));

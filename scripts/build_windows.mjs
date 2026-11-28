@@ -49,6 +49,7 @@ if (!args.has('--skip-editor-build')) {
     '--target', 'es2021', '--moduleResolution', 'node', '--module', 'commonjs', 'src/main/pmaster-server.ts', '--outDir', './dist'], editorSource);
   run(process.execPath, ['scripts/copy-assets.js'], editorSource);
 }
+run(process.execPath, ['build.mjs'], path.join(root, 'Plugins', 'NotesAgent'));
 
 const { path7za } = requireEditor('7zip-bin');
 if (process.platform !== 'win32' && path.isAbsolute(path7za)) fs.chmodSync(path7za, 0o755);

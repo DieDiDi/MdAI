@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { AcpClient } from "../vendor/zotero-agent/src/agent/acp.ts";
@@ -10,6 +10,7 @@ import { AcpAgentSession } from "../vendor/zotero-agent/src/agent/session.ts";
 import { readCustomAgent } from "../vendor/zotero-agent/src/custom-agent.ts";
 import { t } from "../vendor/zotero-agent/src/i18n.ts";
 import { createNodeSpawner } from "./node-spawner.mjs";
+import { executableFile, systemExecutable, windows, windowsCodexExecutable, windowsDirectories, windowsLaunch } from "./windows-launch.mjs";
 
 const bridges = {
   codex: { command: "codex-acp", setting: "NOTES_AGENT_CODEX_ACP", mode: "read-only" },
@@ -18,34 +19,37 @@ const bridges = {
   opencode: { mode: "plan" },
 };
 
+function stringEnvironment(source) {
+  return Object.fromEntries(Object.entries(source)
+    .filter(([, value]) => typeof value === "string")
+    .map(([name, value]) => [windows ? name.toUpperCase() : name, value]));
+}
+
 function inheritedEnvironment(source) {
-  const env = Object.fromEntries(Object.entries(source).filter(([, value]) => typeof value === "string"));
-  const directories = [
-    ...(env.PATH ?? "").split(delimiter).filter(isAbsolute),
-    dirname(process.execPath), join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
-  ];
+  const env = stringEnvironment(source);
+  const inherited = windows ? windowsDirectories(env.PATH) : (env.PATH ?? "").split(delimiter).filter(isAbsolute);
+  const dirsForPlatform = windows ? [env.APPDATA && join(env.APPDATA, "npm")] :
+    ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+  const directories = [...inherited, dirname(process.execPath), join(homedir(), ".local", "bin"), ...dirsForPlatform]
+    .filter(Boolean);
   env.PATH = [...new Set(directories)].join(delimiter);
   delete env.ELECTRON_RUN_AS_NODE;
   return env;
 }
 
-function executableFile(path) {
-  try {
-    accessSync(path, constants.X_OK);
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
+function directLaunch(command) {
+  return command && { command, args: [], native: command };
 }
 
 async function findExecutable(spawner, env, command) {
-  if (!isAbsolute(command)) return findBinary(spawner, env, command);
-  return executableFile(command) ? command : null;
+  if (windows) return windowsLaunch(command, env);
+  if (!isAbsolute(command)) return directLaunch(await findBinary(spawner, env, command));
+  return executableFile(command) ? directLaunch(command) : null;
 }
 
 // Based on PMaster's Codex environment. It reads configuration using the CLI without changing it.
 async function configureCodex(spawner, cli, env, cwd) {
-  const result = await spawner.run(cli, ["mcp", "list", "--json"], { env, cwd, timeoutMs: 8_000 });
+  const result = await spawner.run(cli.command, [...cli.args, "mcp", "list", "--json"], { env, cwd, timeoutMs: 8_000 });
   let configured;
   try {
     if (result.code !== 0) throw new Error();
@@ -54,7 +58,9 @@ async function configureCodex(spawner, cli, env, cwd) {
   } catch {
     throw new Error("无法确认 Codex 的 MCP 配置。请检查 codex mcp list --json。");
   }
-  env.CODEX_PATH = cli;
+  const native = windows ? windowsCodexExecutable(cli) : cli.native;
+  delete env.CODEX_PATH;
+  if (native) env.CODEX_PATH = native;
   env.CODEX_CONFIG = JSON.stringify({
     sandbox_mode: "read-only",
     approval_policy: "never",
@@ -62,15 +68,37 @@ async function configureCodex(spawner, cli, env, cwd) {
     features: { shell_tool: false, unified_exec: false, apply_patch_freeform: false },
     mcp_servers: Object.fromEntries(configured.map(({ name, transport }) => [name, {
       enabled: false,
-      ...(transport?.type === "stdio" ? { command: "/usr/bin/false" } : { url: "http://127.0.0.1:1" }),
+      ...(transport?.type === "stdio" ? { command: windows ? systemExecutable("where", env) : "/usr/bin/false" } : { url: "http://127.0.0.1:1" }),
     }])),
   });
 }
 
 function configurePi(cli, env, directory, ephemeral) {
+  const flags = ["--no-tools", "--no-extensions", "--no-skills", "--no-prompt-templates",
+    "--no-context-files", ...(ephemeral ? ["--no-session"] : [])];
+  if (windows) {
+    const wrapper = ephemeral ? "pi-probe.cmd" : "pi-chat.cmd";
+    const options = flags.join(" ");
+    // The adapter owns the RPC flags it passes through %*. Paths stay in the environment.
+    writeFileSync(join(directory, wrapper), [
+      "@echo off",
+      "setlocal DisableDelayedExpansion",
+      "if not defined MDAI_PI_ENTRY goto native",
+      `"%MDAI_PI_CLI%" "%MDAI_PI_ENTRY%" ${options} %*`,
+      "exit /b %ERRORLEVEL%",
+      ":native",
+      `"%MDAI_PI_CLI%" ${options} %*`,
+      "exit /b %ERRORLEVEL%",
+      "",
+    ].join("\r\n"), { mode: 0o700 });
+    env.PATH = [directory, env.PATH].join(delimiter);
+    env.PI_ACP_PI_COMMAND = wrapper;
+    env.MDAI_PI_CLI = cli.command;
+    env.MDAI_PI_ENTRY = cli.args[0] ?? "";
+    return;
+  }
   const script = join(directory, ephemeral ? "pi-probe.sh" : "pi-chat.sh");
-  const command = [cli, "--no-tools", "--no-extensions", "--no-skills", "--no-prompt-templates",
-    "--no-context-files", ...(ephemeral ? ["--no-session"] : [])]
+  const command = [cli.command, ...cli.args, ...flags]
     .map((value) => "'" + value.replaceAll("'", "'\\''") + "'").join(" ");
   writeFileSync(script, `#!/bin/sh\nexec ${command} "$@"\n`, { mode: 0o700 });
   env.PI_ACP_PI_COMMAND = script;
@@ -101,6 +129,12 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
   const env = inheritedEnvironment(source);
   const spawner = createNodeSpawner(env);
+  // The panel can itself be hosted by Electron's Node mode, but npm wrappers
+  // need an ordinary Node executable in their child environment.
+  const node = process.versions.electron
+    ? (windows ? windowsLaunch("node.exe", env)?.native : null)
+    : process.execPath;
+  const nodeExecutable = async () => node ?? (await findExecutable(spawner, env, "node"))?.native;
   const clients = new Set();
   const catalogs = new Map();
   let stopping = false;
@@ -110,22 +144,30 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
     if (!Object.hasOwn(BACKENDS, id)) throw new Error("未知 Agent。");
     const spec = BACKENDS[id];
     const builtin = bridges[id];
-    const cli = await findCli(spawner, env, spec);
+    const cli = windows ? windowsLaunch(spec.cli.name, env) : directLaunch(await findCli(spawner, env, spec));
     if (!cli) throw new Error(`找不到 ${spec.cli.name}。请确认终端 PATH。`);
-    if (isNative(spec)) return { spec, cli, command: cli, args: spec.acpArgs };
+    if (isNative(spec)) return { spec, cli, command: cli.command, args: [...cli.args, ...spec.acpArgs] };
     const configured = env[builtin.setting];
     const executable = await findExecutable(spawner, env, configured || builtin.command);
-    if (executable) return { spec, cli, command: executable, args: [] };
+    if (executable) return { spec, cli, command: executable.command, args: executable.args };
     if (!configured) {
-      const installed = await locateBridge(spawner, env, process.execPath, privateBridges, spec).catch(() => null);
-      if (installed) return { spec, cli, command: process.execPath, args: [installed.entry] };
+      const node = await nodeExecutable();
+      if (node) {
+        const installed = await locateBridge(spawner, env, node, privateBridges, spec).catch(() => null);
+        if (installed) return { spec, cli, command: node, args: [installed.entry] };
+      }
     }
     throw new Error(`找不到 ${builtin.command}。请确认终端 PATH 或设置 ${builtin.setting}。`);
   }
 
   async function customBackend() {
     const config = readCustomAgent(await customAgent?.());
-    const customEnv = bridgeEnv({ ...env, ...config.env });
+    const customEnv = bridgeEnv({ ...env, ...stringEnvironment(config.env) });
+    if (windows) {
+      const launch = windowsLaunch(config.command, customEnv);
+      if (!launch) throw new Error(t("agent.custom.notFound"));
+      return { spec: backendOf("custom"), command: launch.command, args: [...launch.args, ...config.args], label: config.label, customEnv };
+    }
     // Look up the configured executable without starting a shell with the custom environment.
     const paths = config.command.includes("/") ? [] : customEnv.PATH.split(delimiter).filter(isAbsolute);
     const search = isAbsolute(config.command) ? [config.command] : paths.map((dir) => join(dir, config.command));
@@ -146,8 +188,13 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
         .map((key) => [key, opts.env[key]]))
       : {};
     const childEnv = customEnv ?? bridgeEnv(sourceEnv, {
-      claudeExecutable: opts.backend === "claude-code" ? cli : null, node: process.execPath, extra: apiKeys,
+      claudeExecutable: opts.backend === "claude-code" ? cli.native : null, node: await nodeExecutable(), extra: apiKeys,
     });
+    if (windows && opts.backend === "claude-code" && childEnv.CLAUDE_CODE_EXECUTABLE) {
+      const executable = windowsLaunch(childEnv.CLAUDE_CODE_EXECUTABLE, childEnv)?.native;
+      if (executable) childEnv.CLAUDE_CODE_EXECUTABLE = executable;
+      else delete childEnv.CLAUDE_CODE_EXECUTABLE;
+    }
     const cwd = catalogWorkspace ?? (opts.ephemeral ? join(directory, "probe") : workspace);
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
     if (opts.backend === "codex") await configureCodex(spawner, cli, childEnv, cwd);
@@ -213,7 +260,7 @@ export function createNotesRuntime({ dataDir, env: source = process.env, customA
         await session.close();
       }
     } finally {
-      if (scratch) rmSync(scratch, { recursive: true, force: true });
+      if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
     }
   }
 

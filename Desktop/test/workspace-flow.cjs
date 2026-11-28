@@ -1,18 +1,35 @@
 const assert = require('node:assert/strict');
-const { readFile, writeFile } = require('node:fs/promises');
+const { readFile, realpath, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 async function until(message, condition, timeout = 20_000) {
   const deadline = Date.now() + timeout;
   do {
-    if (await condition()) return;
+    const result = await condition();
+    if (result) return result;
     await delay(80);
   } while (Date.now() < deadline);
   throw new Error(message);
 }
 
-async function exerciseWorkspace({ directory, shell, editor }) {
+function isPluginPage(id, url) {
+  if (id === 'notes-scripts') return url.startsWith('file:') && url.endsWith('/NotesScripts/index.html');
+  return id === 'notes-agent' && url.startsWith('http://127.0.0.1:') && !new URL(url).searchParams.has('pmaster');
+}
+
+async function pluginBridge(panel, method, params) {
+  const expression = `window.webkit.messageHandlers.notesPlugin.postMessage(${JSON.stringify({ method, params })})`;
+  if (!['getActiveDocument', 'getSelection'].includes(method)) return panel(expression);
+  // The original Agent pane polls the context while the smoke test reads the same bridge.
+  const { value } = await until(`The host did not complete ${method}`, async () => {
+    try { return { value: await panel(expression) }; }
+    catch (error) { if (!error.message.includes('请等上一个插件操作完成')) throw error; }
+  });
+  return value;
+}
+
+async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInput }) {
   const firstFile = path.join(directory, '笔记 A.md');
   const secondFile = path.join(directory, '笔记 B.markdown');
   await writeFile(firstFile, '# 旧内容\n');
@@ -23,12 +40,32 @@ async function exerciseWorkspace({ directory, shell, editor }) {
     await shell(`document.querySelector(${JSON.stringify(selector)}).click()`);
   };
   const pressed = selector => shell(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-pressed') === 'true'`);
-  const text = selector => editor(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
-  const waitFile = (file, expected) => until(`Original file was not saved as ${expected}`, async () => (await readFile(file, 'utf8')).includes(expected));
+  const editorText = selector => editor(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
+  const waitFile = (file, expected) => until(`Original file was not saved as ${expected}`, async () => {
+    try { return (await readFile(file, 'utf8')).includes(expected); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  });
 
-  await press('#toggle-agent');
-  await until('Agent toolbar did not reflect the open state', () => pressed('#toggle-agent'));
-  await until('Agent did not open without a document', async () => (await text('.mdai-sidebar')).includes('打开笔记后使用 Agent'));
+  assert.equal(await shell('document.querySelector("#toggle-agent") === null'), true);
+  await until('The two original plugin icons did not load', () => shell(`['#plugin-notes-agent', '#plugin-notes-scripts'].every(id => !document.querySelector(id).hidden)`));
+  const railInside = await shell(`(() => {
+    const rail = document.querySelector('#plugin-rail').getBoundingClientRect();
+    const notes = document.querySelector('#sidebar').getBoundingClientRect();
+    return rail.left === notes.right && rail.width > 0;
+  })()`);
+  assert.equal(railInside, true);
+  await press('#plugin-notes-agent');
+  await until('Notes Agent did not open on the left', () => pressed('#plugin-notes-agent'));
+  const agent = await pluginPage('notes-agent');
+  const agentBody = `document.querySelector('#agent-panel')?.shadowRoot`;
+  await until('Notes Agent original composer did not load', () => agent(`!!${agentBody}?.querySelector('textarea.cin')`));
+  assert.deepEqual(await pluginBridge(agent, 'getActiveDocument'), { document: null });
+  await press('#plugin-notes-scripts');
+  await until('Notes Scripts did not open on the right', () => pressed('#plugin-notes-scripts'));
+  const scripts = await pluginPage('notes-scripts');
+  await until('The script commands did not load', () => scripts('!!document.querySelector(\'button[aria-label="加粗"]\')'));
+  assert.equal(await shell("document.querySelector('#left-plugin strong').textContent"), '笔记 Agent');
+  assert.equal(await shell("document.querySelector('#right-plugin strong').textContent"), '笔记脚本');
 
   let state = await command('save-category', { parentId: null, name: '测试分类' });
   state = await command('drop-files', [firstFile, secondFile], state.categories[0].id);
@@ -48,56 +85,111 @@ async function exerciseWorkspace({ directory, shell, editor }) {
     const view = await editor('({ source: window.ctx.store.state.showEditor, preview: window.ctx.store.state.showView })');
     assert.deepEqual(view, { source: mode !== 'preview', preview: mode !== 'source' });
   }
-
   await press('#edit-mode');
   await until('The edit workspace did not activate', () => pressed('#edit-mode'));
   assert.equal(await shell('document.querySelector("#edit-mode").textContent.trim()'), '退出编辑');
   assert.equal(await shell('[...document.querySelectorAll("[data-mode]")].every(button => button.disabled)'), true);
-  await until('The actual preview and source panes are missing or reversed', () => editor(`(() => {
+  await until('The preview and source panes are missing or reversed', () => editor(`(() => {
     const workspace = document.querySelector('.newapp3-edit-mode');
     const preview = workspace?.querySelector('.preview');
     const source = workspace?.querySelector('.editor');
     return preview && source && preview.offsetWidth > 0 && source.offsetWidth > 0 &&
       preview.getBoundingClientRect().left < source.getBoundingClientRect().left;
   })()`));
-  await until('The active filename was not shown in the workbench', async () => (await text('.newapp3-source-heading')).includes('笔记 A.md'));
-  await editor('window.ctx.editor.getEditor().getModel().setValue("# 手动编辑成功\\n")');
-  await until('Live preview did not update', async () => (await text('.newapp3-preview-body')).includes('手动编辑成功'));
-  await press('#save-note');
-  await waitFile(firstFile, '手动编辑成功');
-  console.log('Edit workspace entered, preview updated, and manual edit saved to the original Markdown file.');
-
-  await until('Agent composer does not show the current note', async () => (await text('.mdai-reference')).includes('笔记 A.md'));
+  await until('The active filename was not shown in edit mode', async () => (await editorText('.newapp3-source-heading')).includes('笔记 A.md'));
   await editor(`(() => {
-    const input = document.querySelector('.mdai-composer textarea');
-    input.value = '修改第一行标题';
+    const editor = window.ctx.editor.getEditor();
+    editor.getModel().setValue(${JSON.stringify('# 手动编辑成功\n\n格式文本\n\n预览定位样例\n')});
+    editor.focus();
+    editor.setSelection({startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 5});
+  })()`);
+  await until('Live preview did not update', async () => (await editorText('.newapp3-preview-body')).includes('手动编辑成功'));
+  const liveContext = await until('The notes plugin could not capture unsaved source selection', async () => {
+    const { document } = await pluginBridge(agent, 'getActiveDocument');
+    return document?.selection === '格式文本' && document.editableSelection && document;
+  });
+  assert.match(liveContext.text, /手动编辑成功/);
+  await scripts(`document.querySelector('button[aria-label="加粗"]').click()`);
+  await until('The original format button did not edit Monaco', () => editor(`window.ctx.editor.getEditor().getModel().getValue().includes('**格式文本**')`));
+  await until('The script did not report a successful edit', () => scripts("document.querySelector('#status').textContent.includes('已应用')"));
+  await press('#save-note');
+  await waitFile(firstFile, '**格式文本**');
+  console.log('The two original rail plugins coexist with edit mode, and a script formatted and saved the original file.');
+
+  const previewLine = await editor(`(() => {
+    const surface = window.ctx.view.getViewDom();
+    const paragraph = [...surface.querySelectorAll('p')].find(node => node.textContent === '预览定位样例');
+    if (!paragraph?.firstChild) throw new Error('Missing live preview text');
+    paragraph.scrollIntoView({ block: 'center' });
+    const range = paragraph.ownerDocument.createRange();
+    range.setStart(paragraph.firstChild, 0);
+    range.setEnd(paragraph.firstChild, paragraph.firstChild.length);
+    const box = range.getBoundingClientRect();
+    const frame = paragraph.ownerDocument.defaultView.frameElement?.getBoundingClientRect();
+    window.__mdaiTestPreviewEvents = [];
+    for (const type of ['pointerdown', 'pointerup']) paragraph.ownerDocument.addEventListener(type, event => {
+      window.__mdaiTestPreviewEvents.push({ type, target: event.target.nodeName, within: event.composedPath().includes(surface),
+        selection: paragraph.ownerDocument.getSelection()?.toString() });
+    }, { once: true, capture: true });
+    return { left: (frame?.left ?? 0) + box.left + 0.2, right: (frame?.left ?? 0) + box.right - 0.2,
+      y: (frame?.top ?? 0) + box.top + box.height / 2 };
+  })()`);
+  await sendInput({ type: 'mousePressed', x: previewLine.left, y: previewLine.y, button: 'left', buttons: 1, clickCount: 1 });
+  await sendInput({ type: 'mouseMoved', x: previewLine.right, y: previewLine.y, button: 'left', buttons: 1 });
+  await sendInput({ type: 'mouseReleased', x: previewLine.right, y: previewLine.y, button: 'left', buttons: 0, clickCount: 1 });
+  try {
+    await until('The Agent did not receive the preview selection', async () => {
+      const { document } = await pluginBridge(agent, 'getActiveDocument');
+      return document?.selectionSource === 'preview' && document.selection?.trim() === '预览定位样例';
+    });
+  } catch (error) {
+    const diagnostic = await editor(`(() => {
+      const root = window.ctx.view.getViewDom();
+      const owner = root.ownerDocument;
+      const selection = owner.getSelection();
+      const frame = owner.defaultView.frameElement;
+      const snapshot = window.__mdaiPluginEditor.snapshot(window.ctx.store.state.currentFile.absolutePath, false);
+      return { root: root.nodeName, selected: selection?.toString(), rangeCount: selection?.rangeCount,
+        ownerFocused: owner.hasFocus(), current: document.activeElement?.nodeName, frame: frame?.nodeName,
+        selectionSource: snapshot?.selectionSource, selection: snapshot?.selection,
+        events: window.__mdaiTestPreviewEvents, hit: document.elementFromPoint(${previewLine.left}, ${previewLine.y})?.nodeName };
+    })()`);
+    throw new Error(`${error.message}. ${JSON.stringify({ previewLine, ...diagnostic })}`, { cause: error });
+  }
+  const previewTarget = await pluginBridge(agent, 'getSelection', { scope: 'selection' });
+  assert.equal(previewTarget.text, '预览定位样例');
+  await editor(`(() => {
+    window.ctx.view.getViewDom()?.ownerDocument.getSelection()?.removeAllRanges();
+    const editor = window.ctx.editor.getEditor();
+    editor.focus();
+    editor.setPosition({lineNumber: 1, column: 1});
+  })()`);
+  await until('The Agent scope control did not enable the active note', () =>
+    agent(`!!${agentBody}.querySelector('select.cscope__select:not(:disabled)')`));
+  await agent(`(() => {
+    const root = ${agentBody};
+    const scope = root.querySelector('select.cscope__select');
+    scope.value = 'document';
+    scope.dispatchEvent(new Event('change', { bubbles: true }));
+    const input = root.querySelector('textarea.cin');
+    input.value = '修改当前笔记的标题';
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await until('The Agent send button did not become enabled', () => editor('!document.querySelector(".mdai-send")?.disabled && !!document.querySelector(".mdai-send")'));
-  await editor('document.querySelector(".mdai-send").click()');
+  await until('The Notes Agent send button did not become enabled', () => agent(`!!${agentBody}.querySelector('button.send:not(:disabled)')`));
+  await agent(`${agentBody}.querySelector('button.send').click()`);
   try {
-    await until('No completed Agent response', async () => (await text('.mdai-assistant')).includes('测试 Agent 已修改当前笔记。') &&
-      await editor('!document.querySelector(".mdai-progress")'), 30_000);
+    await until('No completed Notes Agent response', () => agent(`!!${agentBody}.querySelector('.zmc')?.textContent.includes('测试 Agent 已修改当前笔记。') && !${agentBody}.querySelector('.send--stop')`), 35_000);
   } catch (error) {
-    throw new Error(`${error.message}. ${await text('.mdai-sidebar')}`, { cause: error });
+    throw new Error(`${error.message}. ${(await agent(`${agentBody}.textContent`)).slice(-2000)}`, { cause: error });
   }
-  assert.match(await text('.mdai-commit'), /已修改/);
   assert.match(await editor('window.ctx.editor.getEditor().getModel().getValue()'), /Agent 修改成功/);
   await press('#save-note');
   await waitFile(firstFile, 'Agent 修改成功');
-  if (process.platform === 'win32') await verifyCredentialStorage(editor);
-  console.log('Agent responded in the real sidebar, read and edited the note through MCP, and the edit was saved.');
+  console.log('Notes Agent received source and preview context, replied, and saved an authorized edit.');
 
-  await press('#toggle-agent');
-  await until('Agent sidebar could not be closed', async () => !await pressed('#toggle-agent'));
   await press('.library-row[title$="笔记 B.markdown"]');
-  try {
-    await until('Switching notes dropped edit mode or kept the previous title', async () =>
-      await pressed('#edit-mode') && (await text('.newapp3-source-heading')).includes('笔记 B.markdown'));
-  } catch (error) {
-    const diagnostic = await shell(`({ message: document.querySelector('#status').textContent, activeId: state.activeId, editMode: state.editMode })`);
-    throw new Error(`${error.message}. ${JSON.stringify(diagnostic)}`, { cause: error });
-  }
+  await until('Switching notes dropped edit mode or kept the previous title', async () =>
+    await pressed('#edit-mode') && (await editorText('.newapp3-source-heading')).includes('笔记 B.markdown'));
   assert.equal((await command('snapshot')).tabs.length, 2);
   await press('#edit-mode');
   await until('Exiting edit mode did not restore the second tab display', async () =>
@@ -105,30 +197,28 @@ async function exerciseWorkspace({ directory, shell, editor }) {
   state = await command('close-tab', second.id);
   assert.equal(state.activeId, first.id);
   assert.equal(state.activeMode, 'preview');
-  assert.equal(state.tabs.length, 1);
   assert.equal(await readFile(secondFile, 'utf8'), '# 第二篇\n');
-  console.log('Tab switching, edit mode exit, and per-tab view restoration verified.');
-}
 
-async function verifyCredentialStorage(editor) {
-  const report = await editor(`(async () => {
-    const call = async (method, args) => {
-      const response = await fetch('/api/newapp3-codex', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NewApp3-Codex': window.__newApp3CodexToken },
-        body: JSON.stringify({ method, ...args }),
-      });
-      const body = await response.json();
-      if (!response.ok || body.error) throw new Error(body.error?.message ?? String(response.status));
-      return body.result;
-    };
-    const agentId = 'codex';
-    await call('setAgentApiKey', { agentId, key: 'mdai-windows-test-credential' });
-    const saved = await call('hasAgentApiKey', { agentId });
-    await call('setAgentApiKey', { agentId, key: null });
-    const removed = await call('hasAgentApiKey', { agentId });
-    return { saved, removed };
+  const created = path.join(directory, '脚本新建.md');
+  assert.equal((await pluginBridge(scripts, 'getSettings')).directory, await realpath(directory));
+  await scripts(`(() => {
+    document.querySelector('#toggle-create').click();
+    document.querySelector('#note-title').value = '脚本新建';
+    document.querySelector('#create-note').requestSubmit();
   })()`);
-  assert.deepEqual(report, { saved: true, removed: false });
+  await waitFile(created, '# 脚本新建');
+  await until('The new note was not registered and opened', async () => {
+    const state = await command('snapshot');
+    return state.notes.some(note => note.id === state.activeId && note.name === '脚本新建.md');
+  });
+  await assert.rejects(pluginBridge(scripts, 'createNote', { title: '脚本新建', markdown: 'Unexpected overwrite' }), /已有/);
+  assert.match(await readFile(created, 'utf8'), /# 脚本新建/);
+  await press('#plugin-notes-scripts');
+  await until('The script pane did not hide', async () => !await pressed('#plugin-notes-scripts'));
+  assert.equal(await pressed('#plugin-notes-agent'), true);
+  await press('#plugin-notes-agent');
+  await until('The notes Agent pane did not hide', async () => !await pressed('#plugin-notes-agent'));
+  console.log('Switching tabs, restoring the view, script-based creation, duplicate protection, and independent panel hiding verified.');
 }
 
-module.exports = { exerciseWorkspace };
+module.exports = { exerciseWorkspace, isPluginPage, until };
