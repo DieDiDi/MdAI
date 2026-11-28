@@ -83,13 +83,41 @@ try {
     fs.rmSync(destination, { recursive: true, force: true });
     fs.renameSync(folder, destination);
     console.log(zip);
-    if (installer) {
-      run(process.execPath, [requireEditor.resolve('electron-builder/out/cli/cli.js'), '--win', 'nsis', '--x64',
-        '--prepackaged', destination, '--config', path.join(root, 'Desktop', 'electron-builder.json'), '--publish', 'never'], root);
-    }
+    if (installer) packageInstaller(destination, work);
   }
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
+}
+
+function packageInstaller(destination, work) {
+  const builder = requireEditor.resolve('electron-builder/out/cli/cli.js');
+  const args = ['--win', 'nsis', '--x64', '--prepackaged', destination,
+    '--config', path.join(root, 'Desktop', 'electron-builder.json'), '--publish', 'never'];
+  if (requireEditor('app-builder-lib/package.json').version !== '26.0.12') {
+    run(process.execPath, [builder, ...args], root);
+    return;
+  }
+
+  // Backport electron-builder #9564. The Windows 7 known-folder workaround
+  // can crash the assisted per-user installer on Windows 8 and newer.
+  const nsisUtil = requireEditor.resolve('app-builder-lib/out/targets/nsis/nsisUtil.js');
+  const templates = path.join(work, 'nsis-templates');
+  fs.cpSync(requireEditor(nsisUtil).nsisTemplatesDir, templates, { recursive: true });
+  const multiUser = path.join(templates, 'multiUser.nsh');
+  const source = fs.readFileSync(multiUser, 'utf8');
+  const headers = '!include UAC.nsh';
+  const workaround = /^      System::Store S\r?\n[\s\S]+?^      System::Store L/m;
+  const existing = source.match(workaround)?.[0];
+  if (!source.includes(headers) || !existing?.includes('SHELL32::SHGetKnownFolderPath')) {
+    throw new Error('The pinned NSIS template does not match the Windows compatibility backport.');
+  }
+  const patched = source.replace(headers, `${headers}\n!include WinVer.nsh`).replace(workaround, (block) => [
+    '      ${IfNot} ${AtLeastWin8}', block.replace(/^/gm, '  '), '      ${EndIf}',
+  ].join('\n'));
+  fs.writeFileSync(multiUser, patched);
+  const preload = path.join(work, 'nsis-backport.cjs');
+  fs.writeFileSync(preload, `require(${JSON.stringify(nsisUtil)}).nsisTemplatesDir = ${JSON.stringify(templates)};\n`);
+  run(process.execPath, ['--require', preload, builder, ...args], root);
 }
 
 function renameExecutable(directory) {

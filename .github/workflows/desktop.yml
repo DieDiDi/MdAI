@@ -81,11 +81,6 @@ jobs:
           $installer = (Get-Item build/windows-installer/*-Setup.exe).FullName
           $started = Get-Date
           $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-          if ($result.ExitCode -eq -1073741819) {
-            Write-Warning 'Installer exited with an access violation. Retrying once.'
-            Start-Sleep -Seconds 3
-            $result = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-          }
           if ($result.ExitCode -ne 0) {
             Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1001; StartTime=$started} -ErrorAction SilentlyContinue |
               Where-Object Message -Match 'MdAI' | Format-List TimeCreated, Id, Message
