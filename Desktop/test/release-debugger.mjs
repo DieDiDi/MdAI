@@ -102,7 +102,7 @@ export async function testRelease(executable, directory, env, {
     const [shell, editor] = clients.map(client => client.evaluate);
     async function pluginPage(id) {
       const target = await stillRunning(waitFor(`the ${id} plugin`, async () => (await pageTargets())
-        .find(page => page.webSocketDebuggerUrl && workspace.isPluginPage(id, page.url))));
+        .find(page => page.webSocketDebuggerUrl && workspace.isPluginPage(id, page.url, page.title))));
       const client = await connect(target.webSocketDebuggerUrl);
       clients.push(client);
       return client.evaluate;

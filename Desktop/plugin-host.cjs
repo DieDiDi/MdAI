@@ -182,7 +182,7 @@ function createPluginHost({ window, profile, editor, registerNote, onChange, ser
     if (panel.service !== service || disposed) return;
     panel.service = null;
     if (panel.status !== 'ready') return;
-    fail(panel, new Error('笔记 Agent 服务已退出。请重新加载插件。'));
+    fail(panel, new Error(`${panel.manifest.name}服务已退出。请重新加载插件。`));
   }
 
   async function serviceURL(panel, owner) {
@@ -228,7 +228,7 @@ function createPluginHost({ window, profile, editor, registerNote, onChange, ser
         await delay(65);
       }
       const details = service.stderr.trim();
-      throw new Error(`笔记 Agent 服务${service.closed ? '启动失败' : '未在规定时间内就绪'}。${details ? `\n${details}` : ''}`);
+      throw new Error(`${panel.manifest.name}服务${service.closed ? '启动失败' : '未在规定时间内就绪'}。${details ? `\n${details}` : ''}`);
     } catch (error) {
       if (panel.service === service) panel.service = null;
       await stopService(service);

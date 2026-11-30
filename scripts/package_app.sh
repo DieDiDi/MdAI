@@ -14,6 +14,9 @@ test -d "$runtime"
 test -d "$category_resources"
 test -f "$icon_source"
 test -f "$project_dir/Plugins/NotesAgent/dist/bundle.js"
+test -f "$project_dir/Plugins/NotesScripts/server.mjs"
+runtime_executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$runtime/Contents/Info.plist")"
+ELECTRON_RUN_AS_NODE=1 "$runtime/Contents/MacOS/$runtime_executable" -e 'if (!process.versions.node) process.exit(1)'
 staging="$(mktemp -d "$output_dir/.mdai.XXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
 
@@ -34,6 +37,7 @@ cp "$project_dir/Info.plist" "$contents/Info.plist"
 cp "$project_dir/LICENSE" "$contents/Resources/MdAI-LICENSE.txt"
 cp "$project_dir/THIRD_PARTY_NOTICES.md" "$contents/Resources/THIRD_PARTY_NOTICES.md"
 node "$project_dir/scripts/stage_notes_plugins.mjs" "$contents/Resources/Plugins"
+test -f "$contents/Resources/Plugins/NotesScripts/server.mjs"
 ditto "$category_resources" "$contents/Resources/$(basename "$category_resources")"
 ditto "$runtime" "$contents/Helpers/MdAINotesRuntime.app"
 

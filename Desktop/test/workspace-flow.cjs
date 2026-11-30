@@ -13,9 +13,10 @@ async function until(message, condition, timeout = 20_000) {
   throw new Error(message);
 }
 
-function isPluginPage(id, url) {
-  if (id === 'notes-scripts') return url.startsWith('file:') && url.endsWith('/NotesScripts/index.html');
-  return id === 'notes-agent' && url.startsWith('http://127.0.0.1:') && !new URL(url).searchParams.has('pmaster');
+function isPluginPage(id, url, title) {
+  if (!url.startsWith('http://127.0.0.1:') || new URL(url).searchParams.has('pmaster')) return false;
+  if (id === 'notes-scripts') return title === '笔记脚本';
+  return id === 'notes-agent' && title === 'MdAI 笔记 Agent';
 }
 
 async function pluginBridge(panel, method, params) {
@@ -75,6 +76,15 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   await until('Notes Scripts did not open on the right', () => pressed('#plugin-notes-scripts'));
   const scripts = await pluginPage('notes-scripts');
   await until('The script commands did not load', () => scripts('!!document.querySelector(\'button[aria-label="加粗"]\')'));
+  assert.equal(await scripts('Boolean(document.querySelector("#script-search"))'), true);
+  assert.equal(await scripts(`(async () => {
+    const response = await fetch('/api/favorites', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '["bold"]',
+    });
+    if (!response.ok) throw new Error('Favorites save returned ' + response.status);
+    const saved = await (await fetch('/api/favorites')).json();
+    return saved.favorites?.includes('bold');
+  })()`), true);
   assert.equal(await shell("document.querySelector('#left-plugin strong').textContent"), '笔记 Agent');
   assert.equal(await shell("document.querySelector('#right-plugin strong').textContent"), '笔记脚本');
 
@@ -86,6 +96,7 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   const second = state.notes.find(note => note.name === '笔记 B.markdown');
   await press('.library-row[title$="笔记 A.md"]');
   await until('The first tab did not open', async () => (await command('snapshot')).activeId === first.id);
+  assert.equal((await command('snapshot')).activeMode, 'preview');
 
   const absolutePath = (root, relative) => editor(`window.ctx.doc.getAbsolutePath(${JSON.stringify({ repo: `__root__${root}`, path: relative })})`);
   assert.equal(await absolutePath('C:\\', '/目录/笔记.md'), 'C:/目录/笔记.md');
@@ -210,7 +221,7 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   assert.equal((await command('snapshot')).tabs.length, 2);
   await press('#edit-mode');
   await until('Exiting edit mode did not restore the second tab display', async () =>
-    !await pressed('#edit-mode') && await pressed('[data-mode="source"]') && !await editor('!!document.querySelector(".newapp3-edit-mode")'));
+    !await pressed('#edit-mode') && await pressed('[data-mode="preview"]') && !await editor('!!document.querySelector(".newapp3-edit-mode")'));
   state = await command('close-tab', second.id);
   assert.equal(state.activeId, first.id);
   assert.equal(state.activeMode, 'preview');

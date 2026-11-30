@@ -4,10 +4,42 @@ const filter = $('filter');
 const categoryDialog = $('category-dialog');
 const moveDialog = $('move-dialog');
 const confirmDialog = $('confirm-dialog');
+const noteContextMenu = $('note-context-menu');
+const categoryContextMenu = $('category-context-menu');
 const modeButtons = [...document.querySelectorAll('[data-mode]')];
 const pluginButtons = [...document.querySelectorAll('[data-plugin-id]')];
+const categoryDragType = 'application/x-mdai-category';
+const categoryIcons = new Map([
+  ['', ['无图标', '']],
+  ['folder', ['文件夹', '▰']],
+  ['star', ['星标', '★']],
+  ['flag', ['旗帜', '⚑']],
+  ['book', ['书页', '▤']],
+  ['pen', ['写作', '✎']],
+  ['check', ['待办', '✓']],
+  ['spark', ['灵感', '✦']],
+  ['heart', ['爱心', '♥']],
+  ['music', ['音乐', '♪']],
+  ['code', ['代码', '⌘']],
+  ['diamond', ['菱形', '◆']],
+]);
+const categoryColors = new Map([
+  ['', '默认颜色'],
+  ['red', '红色'],
+  ['orange', '橙色'],
+  ['yellow', '金色'],
+  ['green', '绿色'],
+  ['teal', '青色'],
+  ['blue', '蓝色'],
+  ['purple', '紫色'],
+  ['pink', '粉色'],
+  ['slate', '灰色'],
+]);
 let state = { categories: [], notes: [], tabs: [], activeId: null };
 let selectedCategory = null;
+let sidebarMenuTarget = null;
+let draggedCategory = null;
+let categoryDropRow = null;
 let busy = false;
 let statusTimer;
 const collapsed = new Set();
@@ -76,6 +108,34 @@ function categoryRow(category, indentHasContent) {
   });
   item.dataset.category = id ?? '';
   if (indentHasContent) item.setAttribute('aria-expanded', String(!isCollapsed));
+  if (!category) return item;
+
+  item.draggable = true;
+  if (category.color && categoryColors.has(category.color)) item.dataset.categoryColor = category.color;
+  const glyph = categoryIcons.get(category.icon)?.[1];
+  if (glyph) {
+    const symbol = document.createElement('span');
+    symbol.className = 'category-symbol';
+    symbol.textContent = glyph;
+    symbol.setAttribute('aria-hidden', 'true');
+    item.insertBefore(symbol, item.querySelector('.label'));
+  }
+  item.addEventListener('contextmenu', event => showSidebarMenu(event, categoryContextMenu, id));
+  item.addEventListener('dragstart', event => {
+    if (busy) {
+      event.preventDefault();
+      return;
+    }
+    closeSidebarMenu();
+    draggedCategory = category;
+    clearCategoryDrop();
+    event.dataTransfer.setData(categoryDragType, id);
+    event.dataTransfer.effectAllowed = 'move';
+  });
+  item.addEventListener('dragend', () => {
+    draggedCategory = null;
+    clearCategoryDrop();
+  });
   return item;
 }
 
@@ -83,6 +143,7 @@ function noteRow(note) {
   const item = row(note.name, '▤', note.id === state.activeId, () => run('open-note', note.id));
   item.title = note.path;
   item.draggable = true;
+  item.addEventListener('contextmenu', event => showSidebarMenu(event, noteContextMenu, note.id));
   item.addEventListener('dragstart', event => {
     event.dataTransfer.setData('application/x-mdai-note', note.id);
     event.dataTransfer.effectAllowed = 'move';
@@ -90,15 +151,46 @@ function noteRow(note) {
   return item;
 }
 
+function closeSidebarMenu() {
+  const menu = sidebarMenuTarget?.menu;
+  if (menu?.matches(':popover-open')) menu.hidePopover();
+  sidebarMenuTarget = null;
+}
+
+function showSidebarMenu(event, menu, id) {
+  event.preventDefault();
+  if (busy) return;
+  const item = event.currentTarget;
+  closeSidebarMenu();
+  sidebarMenuTarget = { menu, id };
+  item.focus({ preventScroll: true });
+  menu.showPopover();
+
+  const { width, height } = menu.getBoundingClientRect();
+  const sidebarBounds = sidebar.getBoundingClientRect();
+  const { left, bottom } = item.getBoundingClientRect();
+  const fromPointer = event.clientX || event.clientY;
+  const x = fromPointer ? event.clientX : left;
+  const y = fromPointer ? event.clientY : bottom;
+  // The editor and plugins render in separate views. Keep the menu inside the library sidebar.
+  menu.style.left = `${Math.max(sidebarBounds.left + 4, Math.min(x, sidebarBounds.right - width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y, innerHeight - height - 4))}px`;
+  menu.querySelector('button').focus({ preventScroll: true });
+}
+
 function renderLibrary() {
+  closeSidebarMenu();
+  clearCategoryDrop();
   const tree = $('library');
   const term = filter.value.trim().toLowerCase();
-  $('collection-actions').hidden = !selectedCategory;
   if (term) {
     tree.replaceChildren(...state.notes.filter(note => note.name.toLowerCase().includes(term)).map(noteRow));
     return;
   }
   const categories = Map.groupBy(state.categories, category => category.parentId);
+  for (const siblings of categories.values()) {
+    siblings.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
+  }
   const notes = Map.groupBy(state.notes, note => note.categoryId);
   function renderCategory(category, children = []) {
     const id = category?.id ?? null;
@@ -189,14 +281,47 @@ async function showDialog(dialog) {
   }
 }
 
-async function editCategory(category) {
+function buildCategoryOptions(container, name, choices) {
+  for (const [value, option] of choices) {
+    const [label, glyph] = name === 'icon' ? option : [option, ''];
+    const choice = document.createElement('label');
+    choice.className = 'category-option';
+    choice.title = label;
+    if (name === 'color') choice.dataset.categoryColor = value;
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = name;
+    input.value = value;
+    input.setAttribute('aria-label', label);
+    const visual = document.createElement('span');
+    visual.className = name === 'icon' ? 'category-symbol' : 'category-swatch';
+    visual.textContent = name === 'icon' ? glyph || '–' : '';
+    visual.setAttribute('aria-hidden', 'true');
+    choice.append(input, visual);
+    container.append(choice);
+  }
+}
+
+async function editCategory({ id, parentId = null, name = '', icon = '', color = '' } = {}) {
   if (busy) return;
-  const parentId = category ? category.parentId : selectedCategory;
-  $('category-title').textContent = category ? '重命名分类' : '新建分类';
-  $('category-name').value = category?.name ?? '';
+  let dialogTitle = parentId ? '新建子分类' : '新建分类';
+  if (id) dialogTitle = '编辑分类';
+  $('category-title').textContent = dialogTitle;
+  $('category-name').value = name;
+  $('category-appearance').hidden = !id;
+  const fields = categoryDialog.querySelector('form').elements;
+  if (id) {
+    fields.namedItem('icon').value = categoryIcons.has(icon) ? icon : '';
+    fields.namedItem('color').value = categoryColors.has(color) ? color : '';
+  }
   if (await showDialog(categoryDialog)) {
-    collapsed.delete(parentId);
-    await run('save-category', { id: category?.id, parentId, name: $('category-name').value });
+    if (parentId) collapsed.delete(parentId);
+    const changes = { id, parentId, name: $('category-name').value };
+    if (id) {
+      changes.icon = fields.namedItem('icon').value;
+      changes.color = fields.namedItem('color').value;
+    }
+    await run('save-category', changes);
   }
 }
 
@@ -204,6 +329,20 @@ async function confirm(title, message) {
   $('confirm-title').textContent = title;
   $('confirm-message').textContent = message;
   return showDialog(confirmDialog);
+}
+
+async function removeNote(id) {
+  if (busy || !id) return;
+  if (await confirm('移除文件入口', '从笔记库移除此文件入口，磁盘上的原文件会保留。')) await run('remove-note', id);
+}
+
+function onSidebarMenu(menu, action) {
+  return () => {
+    if (sidebarMenuTarget?.menu !== menu || !menu.matches(':popover-open')) return;
+    const { id } = sidebarMenuTarget;
+    closeSidebarMenu();
+    return action(id);
+  };
 }
 
 function bind(id, handler) {
@@ -232,6 +371,7 @@ bind('import-files', () => run('import-files', selectedCategory));
 bind('empty-import', () => run('import-files', selectedCategory));
 bind('import-folder', () => run('import-folder', selectedCategory));
 bind('save-note', () => run('save-note'));
+bind('open-settings', () => run('open-settings'));
 for (const button of pluginButtons) {
   const id = button.dataset.pluginId;
   button.addEventListener('click', () => run('toggle-plugin', id));
@@ -247,8 +387,16 @@ for (const button of document.querySelectorAll('[data-plugin-action]')) {
   });
 }
 bind('add-category', () => editCategory());
-bind('rename-category', () => editCategory(state.categories.find(category => category.id === selectedCategory)));
+bind('context-add-subcategory', onSidebarMenu(categoryContextMenu, parentId => editCategory({ parentId })));
+buildCategoryOptions($('category-icon-options'), 'icon', categoryIcons);
+buildCategoryOptions($('category-color-options'), 'color', categoryColors);
+bind('context-edit-category', onSidebarMenu(categoryContextMenu, id => {
+  const category = state.categories.find(item => item.id === id);
+  if (category) return editCategory(category);
+}));
 bind('reveal-note', () => run('reveal-note', state.activeId));
+bind('context-reveal-note', onSidebarMenu(noteContextMenu, id => run('reveal-note', id)));
+bind('context-remove-note', onSidebarMenu(noteContextMenu, removeNote));
 bind('move-note', async () => {
   if (busy || !state.activeId) return;
   const active = state.notes.find(note => note.id === state.activeId);
@@ -259,26 +407,47 @@ bind('move-note', async () => {
   target.value = active.categoryId ?? '';
   if (await showDialog(moveDialog)) await run('move-note', active.id, target.value || null);
 });
-bind('remove-note', async () => {
-  if (busy || !state.activeId) return;
-  const id = state.activeId;
-  if (await confirm('移除文件入口', '从笔记库移除此文件入口，磁盘上的原文件会保留。')) await run('remove-note', id);
-});
-bind('remove-category', async () => {
-  if (busy || !selectedCategory) return;
-  const id = selectedCategory;
+bind('remove-note', () => removeNote(state.activeId));
+bind('context-remove-category', onSidebarMenu(categoryContextMenu, async id => {
+  if (busy) return;
   if (await confirm('移除分类', '分类中的文件入口和子分类将移至上一级。')) await run('remove-category', id);
-});
+}));
 
 bind('edit-mode', () => run('toggle-edit-mode'));
 modeButtons.forEach(mode => mode.addEventListener('click', () => run('set-mode', mode.dataset.mode)));
 filter.addEventListener('input', renderLibrary);
+window.addEventListener('blur', closeSidebarMenu);
 document.addEventListener('click', event => {
   for (const menu of document.querySelectorAll('details[open]')) if (!menu.contains(event.target)) menu.open = false;
 });
 
+function clearCategoryDrop() {
+  categoryDropRow?.removeAttribute('data-category-insert');
+  categoryDropRow = null;
+}
+
+function categoryDropAt(event) {
+  if (!draggedCategory || busy) return null;
+  const row = event.target.closest('[data-category]');
+  const category = state.categories.find(item => item.id === row?.dataset.category);
+  if (!category || category.id === draggedCategory.id || category.parentId !== draggedCategory.parentId) return null;
+  const { top, height } = row.getBoundingClientRect();
+  return { row, id: category.id, after: event.clientY >= top + height / 2 };
+}
+
 sidebar.addEventListener('dragover', event => {
   const types = event.dataTransfer.types;
+  if (types.includes(categoryDragType)) {
+    event.preventDefault();
+    const target = categoryDropAt(event);
+    if (target?.row !== categoryDropRow) clearCategoryDrop();
+    event.dataTransfer.dropEffect = target ? 'move' : 'none';
+    if (target) {
+      categoryDropRow = target.row;
+      categoryDropRow.dataset.categoryInsert = target.after ? 'after' : 'before';
+    }
+    return;
+  }
   if (!types.includes('Files') && !types.includes('application/x-mdai-note')) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = types.includes('Files') ? 'copy' : 'move';
@@ -287,12 +456,24 @@ sidebar.addEventListener('dragover', event => {
   event.target.closest('[data-category]')?.classList.add('drop-target');
 });
 sidebar.addEventListener('dragleave', event => {
-  if (!sidebar.contains(event.relatedTarget)) sidebar.classList.remove('dragging');
+  if (!sidebar.contains(event.relatedTarget)) {
+    sidebar.classList.remove('dragging');
+    clearCategoryDrop();
+  }
 });
 sidebar.addEventListener('drop', async event => {
   event.preventDefault();
   sidebar.classList.remove('dragging');
   sidebar.querySelector('.drop-target')?.classList.remove('drop-target');
+  if (event.dataTransfer.types.includes(categoryDragType)) {
+    const target = categoryDropAt(event);
+    const sourceId = event.dataTransfer.getData(categoryDragType);
+    const matchesSource = sourceId === draggedCategory?.id;
+    draggedCategory = null;
+    clearCategoryDrop();
+    if (target && matchesSource) await run('reorder-category', sourceId, target.id, target.after);
+    return;
+  }
   if (busy) return;
   const category = event.target.closest('[data-category]');
   const categoryId = category ? category.dataset.category || null : selectedCategory;

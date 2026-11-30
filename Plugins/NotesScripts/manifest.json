@@ -4,8 +4,23 @@
   "apiVersion": 1,
   "slot": "notes.sidebar.right",
   "icon": "curlybraces",
-  "preferredWidth": 225,
-  "entry": "index.html",
+  "preferredWidth": 260,
+  "entry": "/",
+  "service": {
+    "runtime": "node",
+    "entry": "server.mjs"
+  },
   "permissions": ["notes.create", "notes.readSelection", "notes.replaceSelection"],
-  "packageFiles": ["index.html", "styles.css", "commands.js", "plugin.js"]
+  "packageFiles": [
+    "index.html",
+    "styles.css",
+    "server.mjs",
+    "plugin.js",
+    "scripts/markdown.js",
+    "scripts/advanced-markdown.js",
+    "scripts/commands.js",
+    "scripts/catalog.js",
+    "scripts/custom-commands.js",
+    "scripts/README.md"
+  ]
 }

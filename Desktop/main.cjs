@@ -20,6 +20,7 @@ const minimumEditorWidth = 340;
 const shellPage = path.join(__dirname, 'renderer', 'index.html');
 const shellURL = pathToFileURL(shellPage).href + (compactTitlebar ? '?titlebar=compact' : '');
 const formats = [{ name: 'Markdown', extensions: markdownExtensions.map(ext => ext.slice(1)) }];
+const defaultNoteMode = 'preview';
 
 app.setName('MdAI');
 const profileOverride = app.commandLine.getSwitchValue('user-data-dir');
@@ -41,8 +42,9 @@ let origin;
 let stopService;
 let panelWidths = { left: 0, right: 0 };
 let overlayVisible = false;
+let settingsVisible = false;
 let activeId = null;
-let activeMode = 'source';
+let activeMode = defaultNoteMode;
 let editMode = false;
 let markdown = true;
 let tabs = [];
@@ -114,13 +116,47 @@ function layoutWorkspace() {
   const panelWidth = preferred => preferred ? minimumPanelWidth + Math.floor((preferred - minimumPanelWidth) * scale) : 0;
   panelWidths = { left: panelWidth(left), right: panelWidth(right) };
   const center = Math.max(1, width - x - panelWidths.left - panelWidths.right);
-  editor.setBounds({ x: x + panelWidths.left, y: workspaceTop, width: center, height: Math.max(1, height - workspaceTop) });
-  editor.setVisible(!overlayVisible && Boolean(activeId));
+  const settingsTop = compactTitlebar ? titlebarHeight : 0;
+  editor.setBounds(settingsVisible
+    ? { x: 0, y: settingsTop, width, height: Math.max(1, height - settingsTop) }
+    : { x: x + panelWidths.left, y: workspaceTop, width: center, height: Math.max(1, height - workspaceTop) });
+  editor.setVisible(!overlayVisible && (settingsVisible || Boolean(activeId)));
   const y = workspaceTop + pluginHeaderHeight;
   pluginHost?.setBounds({
     left: { x, y, width: panelWidths.left, height: Math.max(1, height - y) },
     right: { x: x + panelWidths.left + center, y, width: panelWidths.right, height: Math.max(1, height - y) },
-  }, overlayVisible);
+  }, overlayVisible || settingsVisible);
+}
+
+async function openEditorSettings() {
+  await editorReady;
+  if (settingsVisible) {
+    editor.webContents.focus();
+    return;
+  }
+  settingsVisible = true;
+  try {
+    layoutWorkspace();
+    editor.webContents.focus();
+    await editorCommand(async () => {
+      const { setting, store } = window.ctx;
+      await setting.showSettingPanel('view.default-previewer-fit-width');
+      await new Promise(resolve => {
+        const check = () => {
+          // Settings can open another Yank Note dialog, such as the shortcut manager.
+          if (store.state.showSetting || document.body.querySelector(':scope > .mask-wrapper')) return;
+          observer.disconnect();
+          resolve();
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(document.body, { childList: true });
+        check();
+      });
+    });
+  } finally {
+    settingsVisible = false;
+    layoutWorkspace();
+  }
 }
 
 function refreshPluginLayout() {
@@ -193,7 +229,7 @@ async function openNote(id) {
       return ctx.doc.isMarkdownFile(file);
     }, note.path, process.platform === 'win32');
     const existing = tabs.find(tab => tab.id === id);
-    const nextMode = result ? (existing?.mode ?? 'source') : 'source';
+    const nextMode = result ? (existing?.mode ?? defaultNoteMode) : 'source';
     const editing = result && editMode;
     await applyEditorLayout(note, nextMode, editing);
     markdown = result;
@@ -285,6 +321,7 @@ function installCommands() {
   });
   const commands = {
     'snapshot': () => undefined,
+    'open-settings': () => { void openEditorSettings().catch(error => publish(error.message)); },
     'application-menu': (id, x, y) => {
       const menu = Menu.getApplicationMenu()?.getMenuItemById(id)?.submenu;
       const [width, height] = window.getContentSize();
@@ -322,6 +359,7 @@ function installCommands() {
     'set-mode': setMode,
     'toggle-edit-mode': toggleEditMode,
     'save-category': data => library.saveCategory(data),
+    'reorder-category': (id, anchorId, after) => library.reorderCategory(id, anchorId, after),
     'remove-category': id => library.removeCategory(id),
     'move-note': (id, categoryId) => library.moveNote(id, categoryId),
     'remove-note': async id => { await closeTab(id); library.removeNote(id); },
@@ -408,7 +446,10 @@ function createWindow() {
   });
   const editorURL = `${origin}/?pmaster=1`;
   editorReady = editor.webContents.loadURL(editorURL).then(async () => {
-    await editor.webContents.insertCSS('.layout > .header, .layout > .footer, .layout > .main > .left, .layout .right-before, .layout .terminal {display:none!important}');
+    await editor.webContents.insertCSS(`
+      .layout > .header, .layout > .footer, .layout > .main > .left, .layout .right-before, .layout .terminal { display: none !important; }
+      .mask-wrapper .editor-wrapper { max-width: calc(100vw - 24px); box-sizing: border-box; }
+    `);
     await editorCommand(() => new Promise((resolve, reject) => {
       const deadline = Date.now() + 30000;
       function check() {

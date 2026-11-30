@@ -89,7 +89,14 @@ final class NotesPluginService {
     }
 
     private func begin(_ identity: Identity, launchID: UUID) async throws -> URL {
-        let node = try await Self.findNode()
+        let runtime = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/MdAINotesRuntime.app")
+        let bundledNode = identity.id == "notes-scripts" ? Bundle(url: runtime)?.executableURL : nil
+        let node: URL
+        if let bundledNode {
+            node = bundledNode
+        } else {
+            node = try await Self.findNode()
+        }
         try Task.checkCancellation()
         let files = FileManager.default
         let storage = dataDirectory ?? NotesPaths.applicationSupport.appendingPathComponent("PluginData", isDirectory: true)
@@ -110,6 +117,7 @@ final class NotesPluginService {
         env["PMASTER_PLUGIN_DATA_DIR"] = profile.path
         env["PATH"] = Self.nodeDirectories().joined(separator: ":")
         env.removeValue(forKey: "ELECTRON_RUN_AS_NODE")
+        if bundledNode != nil { env["ELECTRON_RUN_AS_NODE"] = "1" }
         process.environment = env
         process.standardInput = input
         process.standardOutput = FileHandle.nullDevice

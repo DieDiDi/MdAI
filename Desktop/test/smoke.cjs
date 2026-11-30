@@ -15,7 +15,8 @@ app.once('browser-window-created', (_event, browser) => {
       sendInput: params => editor.debugger.sendCommand('Input.dispatchMouseEvent', params),
       pluginPage: async id => {
         const contents = await until(`The ${id} plugin did not open`, () => browser.contentView.children
-          .map(child => child.webContents).find(contents => contents && !contents.isDestroyed() && isPluginPage(id, contents.getURL())));
+          .map(child => child.webContents).find(contents => contents && !contents.isDestroyed() &&
+            isPluginPage(id, contents.getURL(), contents.getTitle())));
         return script => contents.executeJavaScript(script);
       },
     }).then(async () => {

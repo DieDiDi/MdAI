@@ -122,3 +122,34 @@ jobs:
             build/windows-installer/*-Setup.exe
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Publish Windows and macOS packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          [[ "$(git rev-parse "$GITHUB_REF^{commit}")" == "$(git rev-parse HEAD)" ]]
+          gh run download "$GITHUB_RUN_ID" --pattern 'MdAI-*' --dir packages
+          assets=(
+            packages/MdAI-macOS-arm64/MdAI-macOS-arm64.zip
+            packages/MdAI-macOS-x64/MdAI-macOS-x86_64.zip
+            "packages/MdAI-Windows-x64/MdAI-Windows-x64-$version.zip"
+            "packages/MdAI-Windows-x64/windows-installer/MdAI-Windows-x64-$version-Setup.exe"
+          )
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --latest \
+            --title "MdAI $GITHUB_REF_NAME" --notes-from-tag

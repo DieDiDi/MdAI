@@ -14,6 +14,7 @@
     <nav class="window-menus" aria-label="应用菜单">
       <button type="button" data-app-menu="file" aria-haspopup="menu">文件</button>
       <button type="button" data-app-menu="edit" aria-haspopup="menu">编辑</button>
+      <button type="button" id="open-settings" aria-haspopup="dialog">设置</button>
     </nav>
   </header>
   <aside id="sidebar" aria-label="笔记库">
@@ -31,9 +32,14 @@
     </div>
     <label class="search"><input id="filter" type="search" placeholder="筛选笔记" aria-label="筛选笔记"></label>
     <nav id="library" aria-label="文件和分类"></nav>
-    <div id="collection-actions" class="collection-actions" hidden>
-      <button id="rename-category" type="button">重命名</button>
-      <button id="remove-category" type="button">移除分类</button>
+    <div id="note-context-menu" class="menu sidebar-context-menu" popover aria-label="文件操作" role="group">
+      <button id="context-remove-note" type="button">从笔记库移除</button>
+      <button id="context-reveal-note" type="button">在文件夹中显示</button>
+    </div>
+    <div id="category-context-menu" class="menu sidebar-context-menu" popover aria-label="分类操作" role="group">
+      <button id="context-add-subcategory" type="button">新建子分类</button>
+      <button id="context-edit-category" type="button">编辑</button>
+      <button id="context-remove-category" type="button">移除分类</button>
     </div>
   </aside>
   <nav id="plugin-rail" aria-label="笔记插件">
@@ -85,11 +91,21 @@
     </div>
     <output id="status" aria-live="polite" hidden></output>
   </main>
-  <dialog id="category-dialog">
+  <dialog id="category-dialog" aria-labelledby="category-title">
     <form method="dialog">
       <h2 id="category-title"></h2>
       <label for="category-name">分类名称</label>
       <input id="category-name" required maxlength="80" autocomplete="off">
+      <div id="category-appearance" hidden>
+        <fieldset>
+          <legend>图标</legend>
+          <div id="category-icon-options" class="category-options"></div>
+        </fieldset>
+        <fieldset>
+          <legend>颜色</legend>
+          <div id="category-color-options" class="category-options"></div>
+        </fieldset>
+      </div>
       <div class="dialog-actions"><button value="cancel" formnovalidate>取消</button><button value="save" class="primary">保存</button></div>
     </form>
   </dialog>

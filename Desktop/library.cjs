@@ -43,6 +43,12 @@ function openLibrary(databasePath) {
       id TEXT PRIMARY KEY NOT NULL, parentId TEXT REFERENCES categories(id), name TEXT NOT NULL
     );
     CREATE UNIQUE INDEX IF NOT EXISTS category_names ON categories (coalesce(parentId, ''), name);
+    CREATE TABLE IF NOT EXISTS category_options (
+      categoryId TEXT PRIMARY KEY NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+      position INTEGER,
+      icon TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT ''
+    );
     CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY NOT NULL, path TEXT NOT NULL, pathKey TEXT UNIQUE NOT NULL,
       categoryId TEXT REFERENCES categories(id)
@@ -61,15 +67,51 @@ function openLibrary(databasePath) {
     }
   }
 
-  function checkCategory(id) {
-    if (id !== null && !db.prepare('SELECT id FROM categories WHERE id = ?').get(id)) {
+  const findCategory = db.prepare('SELECT parentId FROM categories WHERE id = ?');
+  const orderedSiblings = db.prepare(`
+    SELECT category.id
+    FROM categories AS category
+    LEFT JOIN category_options AS options ON options.categoryId = category.id
+    WHERE category.parentId IS ?
+    ORDER BY options.position IS NULL, options.position, category.rowid
+  `);
+  const savePosition = db.prepare(`
+    INSERT INTO category_options (categoryId, position) VALUES (?, ?)
+    ON CONFLICT (categoryId) DO UPDATE SET position = excluded.position
+  `);
+  const saveAppearance = db.prepare(`
+    INSERT INTO category_options (categoryId, icon, color) VALUES (?, ?, ?)
+    ON CONFLICT (categoryId) DO UPDATE SET icon = excluded.icon, color = excluded.color
+  `);
+
+  function requireCategory(id) {
+    const category = findCategory.get(id);
+    if (!category) {
       throw new Error('分类已不存在。');
     }
+    return category;
+  }
+
+  function checkCategory(id) {
+    if (id !== null) requireCategory(id);
+  }
+
+  function siblingIds(parentId) {
+    return orderedSiblings.all(parentId).map(category => category.id);
+  }
+
+  function saveOrder(ids) {
+    ids.forEach((id, position) => savePosition.run(id, position));
   }
 
   return {
     snapshot() {
-      const categories = db.prepare('SELECT * FROM categories ORDER BY rowid').all();
+      const categories = db.prepare(`
+        SELECT category.*, options.position, coalesce(options.icon, '') AS icon, coalesce(options.color, '') AS color
+        FROM categories AS category
+        LEFT JOIN category_options AS options ON options.categoryId = category.id
+        ORDER BY category.rowid
+      `).all();
       const notes = db.prepare('SELECT id, path, categoryId FROM notes ORDER BY rowid').all()
         .map(note => ({ ...note, name: path.basename(note.path) }));
       return { categories, notes };
@@ -94,23 +136,54 @@ function openLibrary(databasePath) {
         return { ids, added };
       });
     },
-    saveCategory({ id, parentId, name }) {
+    saveCategory({ id, parentId, name, icon, color }) {
       const title = name.trim().normalize('NFC');
       if (!title || title.length > 80) throw new Error('分类名称须为 1 到 80 个字符。');
-      checkCategory(id ?? null);
-      checkCategory(parentId);
-      if (db.prepare('SELECT id FROM categories WHERE parentId IS ? AND name = ? AND id IS NOT ?')
-        .get(parentId, title, id ?? null)) throw new Error('已有同名分类。');
-      if (id) db.prepare('UPDATE categories SET name = ? WHERE id = ?').run(title, id);
-      else db.prepare('INSERT INTO categories VALUES (?, ?, ?)').run(randomUUID(), parentId, title);
+      const hasAppearance = icon !== undefined || color !== undefined;
+      if (hasAppearance && ![icon, color].every(value => typeof value === 'string' && /^[a-z]{0,24}$/.test(value))) {
+        throw new Error('分类的图标或颜色无效。');
+      }
+      transaction(() => {
+        // Editing an existing category always uses its current parent.
+        const editing = id != null;
+        const parent = editing ? requireCategory(id).parentId : parentId;
+        checkCategory(parent);
+        if (db.prepare('SELECT id FROM categories WHERE parentId IS ? AND name = ? AND id IS NOT ?')
+          .get(parent, title, id ?? null)) throw new Error('已有同名分类。');
+        const categoryId = id ?? randomUUID();
+        if (editing) db.prepare('UPDATE categories SET name = ? WHERE id = ?').run(title, id);
+        else db.prepare('INSERT INTO categories VALUES (?, ?, ?)').run(categoryId, parent, title);
+        if (hasAppearance) saveAppearance.run(categoryId, icon, color);
+      });
+    },
+    reorderCategory(id, anchorId, after) {
+      if (typeof id !== 'string' || typeof anchorId !== 'string' || typeof after !== 'boolean') {
+        throw new Error('分类排序参数无效。');
+      }
+      if (id === anchorId) return;
+      transaction(() => {
+        const { parentId } = requireCategory(id);
+        if (requireCategory(anchorId).parentId !== parentId) throw new Error('只能调整同级分类的顺序。');
+        const ids = siblingIds(parentId);
+        const oldPosition = ids.indexOf(id);
+        ids.splice(oldPosition, 1);
+        const position = ids.indexOf(anchorId) + Number(after);
+        if (position === oldPosition) return;
+        ids.splice(position, 0, id);
+        saveOrder(ids);
+      });
     },
     removeCategory(id) {
-      const category = db.prepare('SELECT parentId FROM categories WHERE id = ?').get(id);
-      if (!category) return;
       transaction(() => {
+        const category = findCategory.get(id);
+        if (!category) return;
+        const children = siblingIds(id);
+        const peers = siblingIds(category.parentId);
         db.prepare('UPDATE notes SET categoryId = ? WHERE categoryId = ?').run(category.parentId, id);
         db.prepare('UPDATE categories SET parentId = ? WHERE parentId = ?').run(category.parentId, id);
         db.prepare('DELETE FROM categories WHERE id = ?').run(id);
+        peers.splice(peers.indexOf(id), 1, ...children);
+        saveOrder(peers);
       });
     },
     moveNote(id, categoryId) {

@@ -9,7 +9,7 @@ MdAI 是一款本地 Markdown 笔记应用。把已有文件或文件夹加入�
 
 Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。两个平台可打开同一批 Markdown 文件，分类和文件入口目前分别保存在本机索引中。
 
-打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。笔记分类旁的 `N` 图标打开「笔记 Agent」，`{}` 图标打开「笔记脚本」，两个面板可以同时打开。在笔记脚本里选择工作目录后，也可以直接创建 Markdown 文件。
+打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。笔记分类旁的 `N` 图标打开「笔记 Agent」，`{}` 图标打开「笔记脚本」，两个面板可以同时打开。笔记脚本支持搜索、按分类浏览和收藏。选择工作目录后，也可以直接创建 Markdown 文件。脚本用法见[笔记脚本说明](Plugins/NotesScripts/scripts/README.md)。
 
 笔记 Agent 使用本机已配置的 CLI，在插件设置中选择。使用 ChatGPT 登录时，先在终端执行 `codex login`。如果插件提示缺少 Codex ACP 桥接，点「安装到插件私有目录」。插件会用随 Node.js 提供的 npm 安装界面标出的版本，重新检测并加载模型列表。
 
