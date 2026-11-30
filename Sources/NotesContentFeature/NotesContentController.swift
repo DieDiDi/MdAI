@@ -30,7 +30,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
     @Published public private(set) var editingSource = false
     @Published public private(set) var editMode = false
     @Published public private(set) var switchingPreviewDocument = false
-    @Published public private(set) var codexVisible = false
     @Published public private(set) var extensionManagerVisible = false
     @Published public private(set) var reloading = false
     @Published public var showsDocument = false
@@ -45,7 +44,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
     private var keepAlive: Pipe?
     private var log: FileHandle?
     private var origin: URL?
-    private var codexToken: String?
     private var ready = false
     private var pendingOpen: Task<Void, Error>?
     private var pendingWorkspace: Task<Void, Error>?
@@ -164,7 +162,7 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
     private func loadWorkspace(initialFile: URL?) async throws {
         try await prepareService()
         if webView == nil {
-            let view = makeWebView(workspace: true)
+            let view = makeWebView()
             webView = view
             view.load(URLRequest(url: try workspaceURL(file: initialFile)))
         }
@@ -172,7 +170,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         if !ready {
             do {
                 try await waitForRenderer(view)
-                _ = try await view.evaluateJavaScript(Self.observeSidebar)
                 ready = true
             } catch {
                 discardMainRenderer()
@@ -207,18 +204,11 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         return url
     }
 
-    private func makeWebView(workspace: Bool = false) -> WKWebView {
+    private func makeWebView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         let scripts = configuration.userContentController
         scripts.add(NotesMessageRelay(self), name: "newApp3Notes")
-        if workspace, let codexToken, let port = origin?.port {
-            scripts.addUserScript(WKUserScript(source: """
-                if (location.origin === 'http://127.0.0.1:\(port)' && location.pathname === '/') {
-                    Object.defineProperty(window, '__newApp3CodexToken', { value: '\(codexToken)' });
-                }
-                """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
         scripts.addUserScript(WKUserScript(
             source: Self.embeddedAppearance, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let view = WKWebView(frame: .zero, configuration: configuration)
@@ -232,29 +222,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         try await waitUntil(timeout: 30) {
             (try? await view.evaluateJavaScript("window.__pmasterReady === true")) as? Bool == true
         }
-    }
-
-    public func toggleCodex() async throws {
-        try await prepareWorkspace()
-        try await setCodexVisible(!codexVisible)
-    }
-
-    private func setCodexVisible(_ visible: Bool) async throws {
-        guard let webView else { return }
-        if visible {
-            try await waitUntil(timeout: 8) {
-                (try? await webView.evaluateJavaScript("""
-                    window.ctx?.workbench.ContentRightSide.getAllPanels().some(panel => panel.name === 'codex-sidebar')
-                    """)) as? Bool == true
-            }
-        }
-        _ = try await webView.callAsyncJavaScript("""
-            const side = window.ctx.workbench.ContentRightSide;
-            if (visible) side.show('codex-sidebar');
-            else side.hide();
-            return true;
-            """, arguments: ["visible": visible], in: nil, contentWorld: .page)
-        codexVisible = visible
     }
 
     public func openExtensions() async throws {
@@ -345,18 +312,12 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         _ = try? await pendingOpen?.value
         try await ensureCurrentFileSaved()
         let previousFile = document?.file
-        let restoreCodex = codexVisible
         let revision = marketRevision
-        if let webView {
-            _ = try? await webView.callAsyncJavaScript("await window.__newApp3CloseCodex?.(); return true;",
-                                                      arguments: [:], in: nil, contentWorld: .page)
-        }
         discardMainRenderer()
         document = nil
         showsDocument = false
         if let previousFile { try await performOpen(previousFile) }
         else { try await prepareWorkspace() }
-        if restoreCodex { try await setCodexVisible(true) }
         if revision == marketRevision { marketNeedsReload = false }
         await refreshMarketReloadIndicator()
     }
@@ -641,19 +602,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         })();
         """
 
-    private static let observeSidebar = """
-        (() => {
-            const ctx = window.ctx;
-            if (!window.__newApp3SidebarObserved) {
-                window.__newApp3SidebarObserved = true;
-                ctx.store.watch(() => ctx.store.state.showContentRightSide &&
-                    ctx.store.state.currentRightSidePanel === 'codex-sidebar',
-                    visible => window.__newApp3Report('codexVisible', visible), { immediate: true });
-            }
-            return true;
-        })()
-        """
-
     private func startService() async throws -> URL {
         guard let runtime = runtimeURL else { throw failure("笔记组件尚未构建，请运行 make package。") }
         let data = NotesPaths.applicationSupport.appendingPathComponent("NotesWindow", isDirectory: true)
@@ -670,9 +618,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         var environment = ProcessInfo.processInfo.environment
         environment.removeValue(forKey: "ELECTRON_RUN_AS_NODE")
         environment.removeValue(forKey: "NODE_OPTIONS")
-        let token = UUID().uuidString + UUID().uuidString
-        codexToken = token
-        environment["NEWAPP3_CODEX_TOKEN"] = token
         process.environment = environment
         process.currentDirectoryURL = data
         let pipe = Pipe()
@@ -749,7 +694,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         try? log?.close()
         log = nil
         origin = nil
-        codexToken = nil
     }
 
     private func discardMainRenderer() {
@@ -760,7 +704,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
         webView?.uiDelegate = nil
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "newApp3Notes")
         showsDocument = false
-        codexVisible = false
         webView = nil
     }
 
@@ -789,8 +732,6 @@ public final class NotesContentController: NSObject, ObservableObject, WKNavigat
               let action = body["action"] as? String, let callerView = message.webView else { return }
         if callerView === webView {
             switch action {
-            case "codexVisible":
-                if let visible = body["value"] as? Bool { codexVisible = visible }
             case "openMarket":
                 let id = body["value"] as? String
                 Task {

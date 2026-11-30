@@ -11,11 +11,6 @@ import './proxy'
 import { initEnvs } from './envs'
 import './i18n'
 import { USER_DIR } from './constant'
-import { createCodexBridge } from './server/newapp3-codex'
-
-const codexToken = process.env.NEWAPP3_CODEX_TOKEN
-delete process.env.NEWAPP3_CODEX_TOKEN
-const codex = codexToken ? createCodexBridge(codexToken, undefined, path.join(USER_DIR, 'panel')) : undefined
 const profileDirectory = path.join(USER_DIR, 'runtime')
 fs.ensureDirSync(profileDirectory)
 app.setName('MdAI Notes Service')
@@ -35,7 +30,7 @@ app.whenReady().then(() => {
   // Files explicitly opened from MdAI use the normal editor/save workflow.
   config.set('editor.external-file-readonly', false)
   config.get('extension.auto-upgrade', false)
-  const result = server(0, { embedded: true, codex })
+  const result = server(0, { embedded: true })
   if (!result.server) throw new Error('Yank Note backend did not start')
   result.server.once('listening', () => {
     const port = result.server.address().port
@@ -54,7 +49,7 @@ app.on('before-quit', (event) => {
   event.preventDefault()
   if (quitting) return
   quitting = true
-  void Promise.allSettled([killPtyProcesses(), codex?.shutdown()]).then(() => {
+  void Promise.allSettled([killPtyProcesses()]).then(() => {
     quitReady = true
     app.quit()
   })

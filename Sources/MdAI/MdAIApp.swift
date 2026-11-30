@@ -12,6 +12,7 @@ struct MdAI: App {
             NotesWindow(appDelegate: appDelegate)
         }
         .defaultSize(width: 1240, height: 760)
+        .windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -24,6 +25,7 @@ private struct NotesWindow: View {
     var body: some View {
         NotesManagerView(closeRequest: closeRequest)
             .frame(minWidth: 900, minHeight: 560)
+            .ignoresSafeArea(.container, edges: .top)
             .background(alignment: .topLeading) {
                 WorkspaceCloseShortcut(canCloseTab: editor.document != nil) {
                     closeRequest = UUID()

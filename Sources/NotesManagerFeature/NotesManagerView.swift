@@ -38,11 +38,10 @@ public struct NotesManagerView: View {
     }
 
     private enum WorkspaceTool: Equatable {
-        case codex, extensions, settings, reload
+        case extensions, settings, reload
 
         var progressTitle: LocalizedStringKey {
             switch self {
-            case .codex: "正在打开 Agent 侧栏…"
             case .extensions: "正在打开扩展市场…"
             case .settings: "正在打开笔记设置…"
             case .reload: "正在重载编辑器…"
@@ -81,7 +80,10 @@ public struct NotesManagerView: View {
                              importing: importing, importFeedback: importFeedback,
                              onOpen: openFile, onAdd: chooseItems, onDrop: receiveFiles)
                 .frame(minWidth: 220, idealWidth: 265, maxWidth: 360)
-            content.frame(minWidth: minimumContentWidth, maxWidth: .infinity).layoutPriority(1)
+            content
+                .frame(minWidth: minimumContentWidth, maxWidth: .infinity)
+                .ignoresSafeArea(.container, edges: .top)
+                .layoutPriority(1)
         }
         .task {
             refreshPlugins()
@@ -139,9 +141,8 @@ public struct NotesManagerView: View {
     }
 
     private var documentContent: some View {
-        let openingWorkspaceTool = pendingTool == .codex || pendingTool == .reload
         let showsEditor = editor.webView != nil &&
-            (editor.showsDocument || editor.codexVisible || pendingFile != nil || openingWorkspaceTool)
+            (editor.showsDocument || pendingFile != nil || pendingTool == .reload)
         return ZStack {
             if !showsEditor {
                 ContentUnavailableView("打开笔记", systemImage: "doc.text",
@@ -287,13 +288,6 @@ public struct NotesManagerView: View {
 
     private var workspaceTools: some View {
         HStack(spacing: 5) {
-            Button { runTool(.codex) } label: {
-                Label("Agent", systemImage: "sparkles")
-            }
-            .buttonStyle(WorkspaceToolStyle(isSelected: editor.codexVisible))
-            .accessibilityAddTraits(editor.codexVisible ? .isSelected : [])
-            .help(editor.codexVisible ? "隐藏 Agent 侧栏" : "打开 Agent 侧栏")
-
             Button { runTool(.extensions) } label: {
                 Label("扩展市场", systemImage: "puzzlepiece.extension")
                     .labelStyle(.iconOnly)
@@ -587,7 +581,6 @@ public struct NotesManagerView: View {
             defer { pendingTool = nil }
             do {
                 switch tool {
-                case .codex: try await editor.toggleCodex()
                 case .extensions: try await editor.openExtensions()
                 case .settings: try await editor.openSettings()
                 case .reload: try await editor.reloadEditor()

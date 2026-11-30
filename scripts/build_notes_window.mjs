@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { finished } from 'node:stream/promises';
-import { bundleNotesAgent } from './bundle_notes_agent.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'Vendor/YankNote');
@@ -20,6 +19,7 @@ const sourceVersion = JSON.parse(fs.readFileSync(path.join(source, 'package.json
 const runtimeVersion = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(runtime, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
 if (sourceVersion !== runtimeVersion) throw new Error(`Yank Note source ${sourceVersion} does not match runtime ${runtimeVersion}`);
 execFileSync('npm', ['run', 'build:fe'], { cwd: source, stdio: 'inherit' });
+fs.rmSync(path.join(source, 'dist/main'), { recursive: true, force: true });
 execFileSync(path.join(source, 'node_modules/.bin/tsc'), [
   '--skipLibCheck', '--esModuleInterop', 'true', '--target', 'es2021',
   '--moduleResolution', 'node', '--module', 'commonjs', 'src/main/pmaster-server.ts', '--outDir', './dist'
@@ -35,13 +35,6 @@ try {
   asar.extractAll(archive, unpacked);
   fs.rmSync(path.join(unpacked, 'dist'), { recursive: true, force: true });
   fs.cpSync(path.join(source, 'dist'), path.join(unpacked, 'dist'), { recursive: true });
-  await bundleNotesAgent(path.join(unpacked, 'dist/main'), resources);
-  const keychainHelper = path.join(app, 'Contents/MacOS/MdAIAgentKeychain');
-  const sdk = process.env.SDKROOT || execFileSync('xcrun', ['--sdk', 'macosx', '--show-sdk-path'], { encoding: 'utf8' }).trim();
-  execFileSync('xcrun', ['swiftc', '-sdk', sdk, '-O', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macosx14.0`,
-    '-module-cache-path', path.join(staging, 'swift-cache'), '-framework', 'Security',
-    path.join(root, 'scripts/agent-keychain.swift'), '-o', keychainHelper], { stdio: 'inherit' });
-  execFileSync('codesign', ['--force', '--sign', '-', '--identifier', 'com.vibecoding.projectmanage.MdAI.AgentKeychain', keychainHelper], { stdio: 'inherit' });
   const metadataPath = path.join(unpacked, 'package.json');
   const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
   metadata.name = 'mdai-notes';

@@ -6,7 +6,6 @@ import type NodePty from 'node-pty'
 import type { IncomingMessage } from 'http'
 import { createRequestOriginGuard } from './request-origin'
 import { checkApiRequestBody } from './request-body'
-import type { createCodexBridge } from './newapp3-codex'
 import { resolvePathWithin } from '../helper'
 import isEqual from 'lodash/isEqual'
 import * as path from 'path'
@@ -563,9 +562,7 @@ const readme = async (ctx: any, next: any) => {
   }
 }
 
-const bundledCodexPluginName = 'plugin-codex-sidebar.js'
-
-const userPlugin = async (ctx: any, next: any, embedded: boolean, withCodex: boolean) => {
+const userPlugin = async (ctx: any, next: any, embedded: boolean) => {
   if (ctx.path.startsWith('/api/plugins')) {
     ctx.type = 'application/javascript; charset=utf-8'
 
@@ -574,12 +571,9 @@ const userPlugin = async (ctx: any, next: any, embedded: boolean, withCodex: boo
     }
     let code = ''
     if (embedded) noCache(ctx)
-    if (embedded && withCodex) {
-      const pathToPlugin = path.join(__dirname, '../newapp3-plugins', bundledCodexPluginName)
-      code = wrapPlugin(bundledCodexPluginName, await fs.readFile(pathToPlugin))
-    }
     for (const x of await fs.readdir(USER_PLUGIN_DIR, { withFileTypes: true })) {
-      if (embedded && x.name.toLowerCase() === bundledCodexPluginName) continue
+      // Profiles from older MdAI builds may still contain a copy of the removed sidebar.
+      if (embedded && x.name.toLowerCase() === 'plugin-codex-sidebar.js') continue
       if (x.isFile() && x.name.endsWith('.js')) {
         code += wrapPlugin(x.name, await fs.readFile(path.join(USER_PLUGIN_DIR, x.name)))
       }
@@ -895,10 +889,7 @@ export async function killPtyProcesses (pty?: NodePty.IPty) {
   }
 }
 
-const server = (port = 3000, { embedded = false, codex }: {
-  embedded?: boolean
-  codex?: ReturnType<typeof createCodexBridge>
-} = {}) => {
+const server = (port = 3000, { embedded = false } = {}) => {
   const app = new Koa()
   const host = embedded ? '127.0.0.1' : config.get('server.host', '127.0.0.1')
   const checkOrigin = createRequestOriginGuard(port)
@@ -915,20 +906,6 @@ const server = (port = 3000, { embedded = false, codex }: {
   })
 
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, checkPermission))
-  app.use(async (ctx, next) => {
-    if (ctx.path !== '/api/newapp3-codex') return await next()
-    if (!codex) {
-      ctx.status = 404
-      ctx.body = { error: { code: 'unavailable', message: 'Codex 服务不可用。' } }
-      return
-    }
-    if (!isLocalhost(ctx.request.ip) || !checkOrigin(ctx.headers)) {
-      ctx.status = 403
-      ctx.body = { error: { code: 'forbidden', message: '无法验证 Codex 请求来源。' } }
-      return
-    }
-    await codex.handle(ctx, next)
-  })
   app.use(checkApiRequestBody)
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, proxy))
 
@@ -949,7 +926,7 @@ const server = (port = 3000, { embedded = false, codex }: {
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, convertFile))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, searchFile))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, readme))
-  app.use(async (ctx: any, next: any) => await wrapper(ctx, next, (ctx: any, next: any) => userPlugin(ctx, next, embedded, Boolean(codex))))
+  app.use(async (ctx: any, next: any) => await wrapper(ctx, next, (ctx: any, next: any) => userPlugin(ctx, next, embedded)))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, customCss))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, userExtension))
   app.use(async (ctx: any, next: any) => await wrapper(ctx, next, premiumManage))
