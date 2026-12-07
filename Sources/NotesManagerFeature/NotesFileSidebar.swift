@@ -75,7 +75,7 @@ struct NotesFileSidebar: View {
             .padding(.horizontal, 12)
             .frame(height: 33)
 
-            NotesOutline(sidebar: self, categorySameLevelOnly: categorySameLevelOnly)
+            NotesOutline(sidebar: self, categorySameLevelOnly: categorySameLevelOnly, revision: library.revision)
             if importing || importFeedback != nil {
                 Divider()
                 HStack(spacing: 7) {

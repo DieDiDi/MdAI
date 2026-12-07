@@ -125,6 +125,7 @@ final class NoteTreeView: NSOutlineView {
 struct NotesOutline: NSViewRepresentable {
     var sidebar: NotesFileSidebar
     let categorySameLevelOnly: Bool
+    let revision: Int
     @Environment(\.colorScheme) var scheme
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -187,6 +188,7 @@ struct NotesOutline: NSViewRepresentable {
         private var categories: [UUID?: [UUID]] = [:]
         private var files: [UUID?: [UUID]] = [:]
         private var revision = -1
+        private var workspace: URL?
         private var activeFile: URL?
         private var lastFeedback: UUID?
         private var selectedCategory: UUID?
@@ -208,13 +210,17 @@ struct NotesOutline: NSViewRepresentable {
         func update(_ new: NotesOutline, _ tree: NSOutlineView) {
             let changedAppearance = new.scheme != host.scheme
             host = new
-            let changed = revision != lib.revision
+            let changed = revision != new.revision
+            let workspaceChanged = workspace != lib.workspace
             if changed || changedAppearance {
-                let selection = selectedNodes(in: tree)
+                let selection = workspaceChanged ? [] : selectedNodes(in: tree)
+                let previousCategories = categories
+                workspace = lib.workspace
                 categories = lib.categoryChildren
                 files = lib.fileChildren
                 restoringExpansion = true
-                if !changedAppearance, revision + 1 == lib.revision, revision >= 0, let affected = lib.affectedFolders,
+                if !changedAppearance, !workspaceChanged, revision + 1 == new.revision, revision >= 0,
+                   let affected = lib.affectedFolders,
                    !affected.contains(nil) {
                     for id in affected.compactMap({ $0 }) {
                         tree.reloadItem(node(.category(id)), reloadChildren: true)
@@ -222,11 +228,12 @@ struct NotesOutline: NSViewRepresentable {
                 } else {
                     tree.reloadData()
                     restoreExpandedChildren(of: nil, in: tree)
-                    if lib.revision > 0 {
-                        let existing = expandedCategories.intersection(lib.categoriesByID.keys)
-                        if existing != expandedCategories {
-                            expandedCategories = existing
-                            lib.saveExpandedCategories(existing)
+                    if !workspaceChanged {
+                        let removed = previousCategories.values.joined().filter { lib.categoriesByID[$0] == nil }
+                        let retained = expandedCategories.subtracting(removed)
+                        if retained != expandedCategories {
+                            expandedCategories = retained
+                            lib.saveExpandedCategories(retained)
                         }
                     }
                     nodes = nodes.filter { key, _ in
@@ -242,7 +249,7 @@ struct NotesOutline: NSViewRepresentable {
                     return row >= 0 ? row : nil
                 }
                 tree.selectRowIndexes(IndexSet(visibleSelection), byExtendingSelection: false)
-                revision = lib.revision
+                revision = new.revision
             }
             if let feedback = sidebar.importFeedback, feedback.id != lastFeedback {
                 lastFeedback = feedback.id

@@ -1,8 +1,92 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import NotesManagerFeature
 
 @Suite @MainActor struct WorkspaceTests {
+    @Test func sidebarReplacesRowsWhenSwitchingWorkspaces() async throws {
+        let manager = FileManager.default
+        let scratch = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: scratch) }
+        let first = scratch.appendingPathComponent("First")
+        let empty = scratch.appendingPathComponent("Empty")
+        let second = scratch.appendingPathComponent("Second")
+        for folder in [first, empty, second] {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try Data("# First".utf8).write(to: first.appendingPathComponent("first.md"))
+        try Data("# Second".utf8).write(to: second.appendingPathComponent("second.md"))
+
+        let library = NotesLibrary(fileURL: scratch.appendingPathComponent("old.json"))
+        let sidebar = NotesFileSidebar(library: library, isVisible: true, selectedCategory: .constant(nil),
+            activeFile: nil, importing: false, importFeedback: nil, onOpen: { _ in }, onAdd: { _, _ in },
+            onDrop: { _, _ in false }, onWorkspace: { _ in }, onFileAction: { _ in })
+        func outline() -> NotesOutline {
+            NotesOutline(sidebar: sidebar, categorySameLevelOnly: false, revision: library.revision)
+        }
+        let coordinator = outline().makeCoordinator()
+        let tree = NSOutlineView()
+        let column = NSTableColumn(identifier: .init("notes"))
+        tree.addTableColumn(column)
+        tree.outlineTableColumn = column
+        tree.dataSource = coordinator
+        tree.delegate = coordinator
+
+        await library.openWorkspace(first)
+        coordinator.update(outline(), tree)
+        #expect(tree.numberOfRows == 1)
+        await library.openWorkspace(empty)
+        coordinator.update(outline(), tree)
+        #expect(tree.numberOfRows == 0)
+        await library.openWorkspace(second)
+        coordinator.update(outline(), tree)
+        #expect(tree.numberOfRows == 1)
+        let row = try #require(tree.item(atRow: 0))
+        let cell = coordinator.outlineView(tree, viewFor: column, item: row) as? NSTableCellView
+        #expect(cell?.textField?.stringValue == "second.md")
+        try manager.removeItem(at: second.appendingPathComponent("second.md"))
+        await library.openWorkspace(second)
+        coordinator.update(outline(), tree)
+        #expect(tree.numberOfRows == 0)
+        await library.openWorkspace(first)
+        coordinator.update(outline(), tree)
+        #expect(tree.numberOfRows == 1)
+        await library.openWorkspace(nil)
+        coordinator.update(outline(), tree)
+        #expect(tree.numberOfRows == 0)
+    }
+
+    @Test func importsAttachmentsAndRewritesOnlyTheWorkspaceCopy() async throws {
+        let manager = FileManager.default
+        let scratch = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: scratch) }
+        let source = scratch.appendingPathComponent("Original")
+        let root = scratch.appendingPathComponent("Workspace")
+        for folder in [source, root] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let original = source.appendingPathComponent("note.md")
+        let text = "![图](<图 1.png>)\r\n[原文][pdf]\r\n[pdf]: notes.pdf#page=2\r\n`[示例](code.txt)`"
+        try Data(text.utf8).write(to: original)
+        for name in ["图 1.png", "notes.pdf", "code.txt"] {
+            try Data(name.utf8).write(to: source.appendingPathComponent(name))
+        }
+        let library = NotesLibrary(fileURL: scratch.appendingPathComponent("old.json"))
+        await library.load()
+        await library.openWorkspace(root)
+        let result = try #require(await library.importEntries([original], to: nil))
+        #expect(result.addedFiles == 1)
+        #expect(try String(contentsOf: original, encoding: .utf8) == text)
+        try manager.removeItem(at: source)
+        let moved = scratch.appendingPathComponent("Moved")
+        try manager.moveItem(at: root, to: moved)
+        let rewritten = try String(contentsOf: moved.appendingPathComponent("note.md"), encoding: .utf8)
+        #expect(rewritten == "![图](<note.assets/%E5%9B%BE%201.png>)\r\n[原文][pdf]\r\n[pdf]: note.assets/notes.pdf#page=2\r\n`[示例](code.txt)`")
+        let assets = moved.appendingPathComponent("note.assets")
+        #expect(try manager.contentsOfDirectory(atPath: assets.path).sorted() == ["notes.pdf", "图 1.png"])
+        for name in ["图 1.png", "notes.pdf"] {
+            #expect(try String(contentsOf: assets.appendingPathComponent(name), encoding: .utf8) == name)
+        }
+    }
+
     @Test func migrationAndDirectoryCopyPreserveIndependentNotes() async throws {
         let manager = FileManager.default
         let scratch = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)

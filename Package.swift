@@ -14,7 +14,8 @@ let package = Package(
         .target(name: "NotesContentFeature", dependencies: ["MdAICore"], exclude: ["CodexPlugin"]),
         .target(
             name: "NotesManagerFeature",
-            dependencies: ["MdAICore", "CategoryUI", "NotesContentFeature"]
+            dependencies: ["MdAICore", "CategoryUI", "NotesContentFeature"],
+            resources: [.copy("markdown-attachments.js")]
         ),
         .executableTarget(name: "MdAI", dependencies: ["NotesManagerFeature", "NotesContentFeature"]),
         .testTarget(name: "NotesManagerFeatureTests", dependencies: ["NotesManagerFeature", "MdAICore"])

@@ -33,6 +33,7 @@ done
 iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
 install -m 755 "$products_dir/MdAI" "$contents/MacOS/MdAI"
+cp "$project_dir/Sources/NotesManagerFeature/markdown-attachments.js" "$contents/Resources/"
 cp "$project_dir/Info.plist" "$contents/Info.plist"
 cp "$project_dir/LICENSE" "$contents/Resources/MdAI-LICENSE.txt"
 cp "$project_dir/THIRD_PARTY_NOTICES.md" "$contents/Resources/THIRD_PARTY_NOTICES.md"

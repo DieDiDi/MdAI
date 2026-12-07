@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
-const { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
+const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const { test } = require('node:test');
 const { openLibrary } = require('../library.cjs');
@@ -114,4 +115,75 @@ test('moving a category preserves its notes and appearance and rejects invalid d
       assert.equal(library.note(noteId).categoryId, drafts);
     } finally { library.close(); }
   }
+});
+
+test('imported Markdown keeps working with its attachments after the workspace moves', t => {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'mdai-attachments-')));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const source = path.join(directory, 'original');
+  const root = path.join(directory, 'workspace');
+  mkdirSync(path.join(source, 'img'), { recursive: true });
+  mkdirSync(path.join(source, 'other'));
+  mkdirSync(root);
+  const note = path.join(source, 'draft.md');
+  const pdf = path.join(source, 'a (1).pdf');
+  const original = [
+    '![图](img/pic.png "caption")', '[other](other/pic.png)', '[PDF][ref]',
+    '[ref]: <' + pathToFileURL(pdf).href + '#page=2> "title"',
+    '<img alt="图" src="img/pic.png">', '![[img/pic.png|图]]',
+    '[missing](absent.pdf)', '![net](https://example.org/a.png)', '[section](#toc)',
+    '`![sample](code.png)`', '~~~md', '![sample](code.png)', '~~~',
+  ].join('\r\n');
+  writeFileSync(note, original);
+  writeFileSync(pdf, 'PDF');
+  writeFileSync(path.join(source, 'img/pic.png'), 'first');
+  writeFileSync(path.join(source, 'other/pic.png'), 'second');
+  writeFileSync(path.join(source, 'code.png'), 'code only');
+  mkdirSync(path.join(root, 'draft.assets'));
+  writeFileSync(path.join(root, 'draft.assets/pic.png'), 'existing');
+  const library = openWorkspace(root);
+  try { library.importNotes([note], null); } finally { library.close(); }
+  assert.equal(readFileSync(note, 'utf8'), original);
+  rmSync(source, { recursive: true });
+  const moved = path.join(directory, 'moved');
+  renameSync(root, moved);
+  assert.equal(readFileSync(path.join(moved, 'draft.assets/pic.png'), 'utf8'), 'existing');
+  const text = readFileSync(path.join(moved, 'draft.md'), 'utf8');
+  const lines = text.split('\r\n');
+  const image = lines[0].match(/^!\[图\]\((\S+) "caption"\)$/)[1];
+  const other = lines[1].match(/^\[other\]\(([^)]+)\)$/)[1];
+  const document = lines[3].match(/^\[ref\]: <([^>]+)#page=2> "title"$/)[1];
+  for (const [link, content] of [[image, 'first'], [other, 'second'], [document, 'PDF']]) {
+    assert.equal(readFileSync(path.join(moved, decodeURIComponent(link)), 'utf8'), content);
+  }
+  assert.equal(lines[4], '<img alt="图" src="' + image + '">');
+  assert.equal(lines[5], '![[' + image + '|图]]');
+  assert.deepEqual(lines.slice(6), original.split('\r\n').slice(6));
+  assert.equal(readdirSync(path.dirname(path.join(moved, decodeURIComponent(image)))).length, 3);
+});
+
+test('folder imports resolve links to other selected notes and share a referenced attachment', t => {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'mdai-linked-folder-')));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const source = path.join(directory, 'notes');
+  const root = path.join(directory, 'workspace');
+  mkdirSync(path.join(source, 'nested'), { recursive: true });
+  mkdirSync(path.join(root, 'notes'), { recursive: true });
+  const first = path.join(source, 'index.md');
+  const second = path.join(source, 'nested/note.md');
+  writeFileSync(path.join(source, 'figure.png'), 'pixels');
+  writeFileSync(first, '[note](nested/note.md) ![](figure.png)');
+  writeFileSync(second, '![](../figure.png)');
+  const library = openWorkspace(root);
+  try {
+    const { ids } = library.importNotes([first, second], null, [source]);
+    const notes = ids.map(id => library.note(id).path);
+    const texts = notes.map(file => readFileSync(file, 'utf8'));
+    assert.ok(texts[0].includes('[note](nested/note.md)'));
+    const targets = texts.map((text, i) => path.resolve(path.dirname(notes[i]),
+      decodeURIComponent(text.match(/!\[\]\(([^)]+)\)/)[1])));
+    assert.equal(targets[0], targets[1]);
+    assert.equal(readFileSync(targets[0], 'utf8'), 'pixels');
+    assert.ok(targets[0].startsWith(root + path.sep));
+  } finally { library.close(); }
 });

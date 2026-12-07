@@ -55,6 +55,8 @@ enum WorkspaceFiles {
     }
 
     static func copy(_ scan: NotesImportScan, into root: URL, created: inout [URL]) throws -> NotesImportScan {
+        let attachments = WorkspaceAttachments(root: root)
+        var notes: [(URL, URL)] = []
         func materialize(_ entry: NotesImportScan.Entry, directory: URL) throws -> NotesImportScan.Entry {
             switch entry {
             case .file(let source):
@@ -62,6 +64,8 @@ enum WorkspaceFiles {
                 let target = unique(source.lastPathComponent, at: directory)
                 try manager.copyItem(at: source, to: target)
                 created.append(target)
+                attachments.copies[source.path] = target
+                if extensions.contains(source.pathExtension.lowercased()) { notes.append((source, target)) }
                 return .file(target)
             case .folder(let name, let entries):
                 let target = unique(name, at: directory)
@@ -70,7 +74,9 @@ enum WorkspaceFiles {
                 return .folder(target.lastPathComponent, try entries.map { try materialize($0, directory: target) })
             }
         }
-        return try NotesImportScan(entries: scan.entries.map { try materialize($0, directory: root) }, skipped: scan.skipped)
+        let entries = try scan.entries.map { try materialize($0, directory: root) }
+        for (source, target) in notes { try attachments.rewrite(source, at: target, created: &created) }
+        return NotesImportScan(entries: entries, skipped: scan.skipped)
     }
 
     static func discover(_ directory: URL, known: Set<String>) throws -> [NotesImportScan.Entry] {

@@ -98,12 +98,16 @@ final class NotesLibrary: ObservableObject {
             if !entries.isEmpty { _ = try await next.importScan(NotesImportScan(entries: entries), to: nil) }
             if !ids.isEmpty || !entries.isEmpty { data = try await next.load() }
         }
+        let loadedData = data
+        let replacement = await Task.detached(priority: .userInitiated) {
+            NotesTreeSnapshot(replacingWith: loadedData)
+        }.value
         index = next
+        snapshot = replacement
         isLoaded = true
         workspace = root
         workspaceDefaults?.set(root?.path, forKey: "notes.workspace")
-        snapshot = NotesTreeSnapshot()
-        await apply(NotesChange(saved: data))
+        revision += 1
     }
 
     func openWorkspace(_ directory: URL?) async {
@@ -124,6 +128,7 @@ final class NotesLibrary: ObservableObject {
             if !missing.isEmpty { _ = try await target.remove(NotesSelection(files: missing)) }
             var copied = NotesLibraryData(categories: source.categories)
             var created: [URL] = []
+            let attachments = WorkspaceAttachments(root: root)
             var failed: [String] = []
             for var note in source.files where !known.contains(note.id) {
                 let original = note.fileURL.resolvingSymlinksInPath()
@@ -134,6 +139,11 @@ final class NotesLibrary: ObservableObject {
                     if (try? WorkspaceFiles.relative(original, in: root)) == nil {
                         let file = WorkspaceFiles.unique(note.name, at: root)
                         try WorkspaceFiles.manager.copyItem(at: original, to: file)
+                        do { try attachments.rewrite(original, at: file, created: &created) }
+                        catch {
+                            try? WorkspaceFiles.manager.removeItem(at: file)
+                            throw error
+                        }
                         created.append(file)
                         note.fileURL = file
                     }
@@ -365,6 +375,14 @@ private struct NotesTreeSnapshot: Sendable {
     private var fileOrder: [UUID] = []
     var files: [NoteItem] { fileOrder.compactMap { filesByID[$0] } }
     var categories: [NoteCategory] { Array(categoriesByID.values) }
+
+    init() {}
+
+    init(replacingWith data: NotesLibraryData) {
+        apply(NotesChange(saved: data))
+        // Replacing the library invalidates all previous rows, including when the new library is empty.
+        affectedFolders = nil
+    }
 
     func removal(for selection: NotesSelection) -> NotesSelection {
         var result = NotesSelection(files: Set(selection.files.filter { filesByID[$0] != nil }))

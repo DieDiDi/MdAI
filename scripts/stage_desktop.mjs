@@ -26,6 +26,8 @@ export async function stageDesktop(resources, { smoke = false } = {}) {
     for (const name of ['main.cjs', 'library.cjs', 'workspace-library.cjs', 'preload.cjs', 'editor-preload.cjs', 'plugin-editor.cjs', 'plugin-host.cjs', 'plugin-preload.cjs', 'renderer']) {
       fs.cpSync(path.join(root, 'Desktop', name), path.join(desktop, name), { recursive: true });
     }
+    const attachmentParser = 'Sources/NotesManagerFeature/markdown-attachments.js';
+    fs.cpSync(path.join(root, attachmentParser), path.join(desktop, '..', attachmentParser));
     fs.copyFileSync(path.join(root, 'Resources', 'AppIcon.png'), path.join(desktop, 'renderer', 'icon.png'));
     const plugins = path.join(resources, 'Plugins');
     execFileSync(process.execPath, [path.join(root, 'scripts', 'stage_notes_plugins.mjs'), plugins], { stdio: 'inherit' });

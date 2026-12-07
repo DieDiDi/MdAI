@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { markdownExtensions } = require('./library.cjs');
+const { isUtf8 } = require('node:buffer');
+const { rewriteMarkdownAttachments } = require('../Sources/NotesManagerFeature/markdown-attachments.js');
 
 const key = value => value.normalize('NFC').toLowerCase();
 const identifier = () => randomUUID().toUpperCase();
@@ -32,6 +34,47 @@ function unique(directory, name) {
   let candidate = name;
   for (let count = 2; names.has(key(candidate)); count++) candidate = stem + ' (' + count + ')' + ext;
   return path.join(directory, candidate);
+}
+
+function importAttachments(source, target, root, copies, created) {
+  if (!markdownExtensions.includes(path.extname(source).toLowerCase())) return;
+  const bytes = fs.readFileSync(target);
+  if (!isUtf8(bytes)) return;
+  const markdown = bytes.toString('utf8');
+  const parent = path.dirname(target);
+  let assets;
+  const added = new Map();
+  try {
+    const text = rewriteMarkdownAttachments(markdown, reference => {
+      const file = path.resolve(path.dirname(source), reference);
+      if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+      const original = fs.realpathSync(file);
+      let copy = copies.get(original) ?? added.get(original);
+      if (!copy) {
+        if (original.startsWith(root + path.sep)) {
+          if (key(path.relative(root, original).split(path.sep)[0]) === '.mdai') return null;
+          copy = original;
+        } else {
+          if (markdownExtensions.includes(path.extname(original).toLowerCase())) return null;
+          if (!assets) {
+            const folder = unique(parent, path.parse(target).name + '.assets');
+            fs.mkdirSync(folder);
+            assets = folder;
+          }
+          copy = unique(assets, path.basename(original));
+          fs.copyFileSync(original, copy, fs.constants.COPYFILE_EXCL);
+          added.set(original, copy);
+        }
+      }
+      return path.relative(parent, copy).split(path.sep).join('/');
+    });
+    if (text !== markdown) fs.writeFileSync(target, text);
+    if (assets) created.push(assets);
+    for (const [original, file] of added) copies.set(original, file);
+  } catch (error) {
+    if (assets) fs.rmSync(assets, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 const importedIcons = {
@@ -196,6 +239,8 @@ function openWorkspace(root) {
       category(categoryId);
       const created = [];
       const folders = new Map();
+      const copies = new Map();
+      const notes = [];
       try {
         return transaction(() => {
           const result = { ids: [], added: 0 };
@@ -223,11 +268,14 @@ function openWorkspace(root) {
               file = unique(directory, path.basename(source));
               fs.copyFileSync(source, file, fs.constants.COPYFILE_EXCL);
               created.push(file);
+              copies.set(source, file);
+              notes.push([source, file]);
             }
             const entry = add(file, parent);
             result.ids.push(entry.id);
             result.added += entry.added;
           }
+          for (const [source, target] of notes) importAttachments(source, target, root, copies, created);
           return result;
         });
       } catch (error) {
@@ -238,6 +286,7 @@ function openWorkspace(root) {
     migrate(data) {
       const created = [];
       const failed = [];
+      const copies = new Map();
       try {
         transaction(() => {
           for (const item of data.categories) {
@@ -258,6 +307,8 @@ function openWorkspace(root) {
               else {
                 file = unique(root, path.basename(source));
                 fs.copyFileSync(source, file, fs.constants.COPYFILE_EXCL);
+                try { importAttachments(source, file, root, copies, created); }
+                catch (error) { fs.rmSync(file, { force: true }); throw error; }
                 created.push(file);
               }
             } catch (error) {
@@ -270,7 +321,7 @@ function openWorkspace(root) {
           }
         });
       } catch (error) {
-        for (const file of created.reverse()) fs.rmSync(file, { force: true });
+        for (const file of created.reverse()) fs.rmSync(file, { recursive: true, force: true });
         throw error;
       }
       return failed;
