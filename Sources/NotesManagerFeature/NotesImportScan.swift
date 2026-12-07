@@ -15,10 +15,15 @@ struct NotesImportScan: Sendable {
         case folder(String, [Entry])
     }
 
-    var entries: [Entry] = []
-    var skipped = 0
+    var entries: [Entry]
+    var skipped: Int
 
     private var excludedPath: String?
+
+    init(entries: [Entry] = [], skipped: Int = 0) {
+        self.entries = entries
+        self.skipped = skipped
+    }
 
     static func read(_ urls: [URL], excluding: URL? = nil) -> Self {
         var result = Self()
