@@ -56,6 +56,10 @@ npm run package:win
 
 在 macOS 或 Windows 上使用 `npm run package:win:installer` 可同时生成 `build/windows-installer/` 下的 NSIS 安装包。macOS 构建使用本地临时签名，Windows 构建默认生成未签名产物。发布签名需使用项目发行者自己的证书。
 
+## 贡献者
+
+- **OpenAI Codex（AI 协作）**：协助实现 Markdown 附件导入、修复 macOS 工作目录切换，并编写回归测试。
+
 ## 许可证
 
 项目许可证为 [AGPL-3.0-or-later](LICENSE)。Yank Note、Zotero Agent 等组件的上游许可证和版权声明见 [第三方代码声明](THIRD_PARTY_NOTICES.md)。
