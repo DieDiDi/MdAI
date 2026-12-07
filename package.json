@@ -1,12 +1,12 @@
 {
   "name": "mdai",
-  "version": "1.0.5",
+  "version": "2.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "description": "Local Markdown notebook for macOS and Windows",
   "engines": { "node": ">=24" },
   "scripts": {
-    "test": "node --test Desktop/test/library.test.cjs Desktop/test/plugin-editor.test.cjs",
+    "test": "node --test Desktop/test/*.test.cjs",
     "package:mac": "make package-mac",
     "package:win": "node scripts/build_windows.mjs",
     "package:win:installer": "node scripts/build_windows.mjs --installer"

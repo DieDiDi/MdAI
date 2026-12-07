@@ -112,7 +112,7 @@ async function stopService(service) {
   return service.stopping;
 }
 
-function createPluginHost({ window, profile, editor, registerNote, onChange, serialize,
+function createPluginHost({ window, profile, editor, registerNote, getWorkspace = () => null, onChange, serialize,
   directory = path.join(process.resourcesPath, 'Plugins') }) {
   const panels = new Map([
     builtInPanel(directory, 'NotesAgent', 'notes-agent'),
@@ -345,6 +345,7 @@ function createPluginHost({ window, profile, editor, registerNote, onChange, ser
   }
 
   async function getSettings(panel) {
+    if (getWorkspace()) return { directory: getWorkspace() };
     try {
       const { directory } = JSON.parse(await readFile(settingsFile(panel), 'utf8'));
       return { directory: typeof directory === 'string' && path.isAbsolute(directory) ? directory : null };
@@ -355,6 +356,7 @@ function createPluginHost({ window, profile, editor, registerNote, onChange, ser
   }
 
   async function chooseDirectory(panel) {
+    if (getWorkspace()) return getSettings(panel);
     const current = await getSettings(panel);
     const choice = await dialog.showOpenDialog(window, {
       title: '选择笔记工作目录', buttonLabel: '选择', defaultPath: current.directory ?? undefined,

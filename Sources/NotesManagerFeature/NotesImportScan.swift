@@ -18,8 +18,11 @@ struct NotesImportScan: Sendable {
     var entries: [Entry] = []
     var skipped = 0
 
-    static func read(_ urls: [URL]) -> Self {
+    private var excludedPath: String?
+
+    static func read(_ urls: [URL], excluding: URL? = nil) -> Self {
         var result = Self()
+        result.excludedPath = excluding?.path
         result.entries = urls.compactMap { result.readEntry($0) }
         return result
     }
@@ -34,6 +37,10 @@ struct NotesImportScan: Sendable {
         do {
             let isLink = try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true
             let original = url.resolvingSymlinksInPath().standardizedFileURL
+            if let excludedPath, original.path == excludedPath || original.path.hasPrefix(excludedPath + "/") {
+                skipped += 1
+                return nil
+            }
             let values = try original.resourceValues(forKeys: keys)
 
             if values.isRegularFile == true {

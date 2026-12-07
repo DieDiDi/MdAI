@@ -1,10 +1,11 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, WebContentsView } = require('electron');
-const { mkdirSync } = require('node:fs');
-const { stat, writeFile } = require('node:fs/promises');
+const { constants, mkdirSync, readFileSync, writeFileSync, renameSync } = require('node:fs');
+const { stat, writeFile, realpath, link, unlink, copyFile } = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { once } = require('node:events');
 const { markdownExtensions, openLibrary, scanNotes } = require('./library.cjs');
+const { openWorkspace, validName } = require('./workspace-library.cjs');
 const { createPluginEditor } = require('./plugin-editor.cjs');
 const { createPluginHost } = require('./plugin-host.cjs');
 
@@ -33,6 +34,8 @@ const notesData = path.join(profile, 'NotesWindow');
 process.argv.push(`--data-dir=${notesData}`);
 
 let library;
+let legacyLibrary;
+const workspacePreference = path.join(profile, 'workspace.json');
 let window;
 let editor;
 let editorReady;
@@ -87,7 +90,7 @@ async function startService() {
 }
 
 function snapshot(message = '') {
-  return { ...library.snapshot(), tabs, activeId, activeMode, editMode, markdown,
+  return { ...library.snapshot(), workspace: library.root ?? null, tabs, activeId, activeMode, editMode, markdown,
     plugins: pluginHost?.snapshot() ?? [], panelWidths, message };
 }
 
@@ -276,15 +279,22 @@ async function closeTab(id) {
 async function importNotes(paths, categoryId, openFirst = false) {
   const { files, skipped } = await scanNotes(paths);
   if (!files.length) return '没有找到可导入的 Markdown 文件。';
-  const { ids, added } = library.addNotes(files, categoryId);
-  if (openFirst) await openNote(ids[0]);
+  const isWorkspace = Boolean(library.root);
+  const folders = isWorkspace ? await Promise.all(paths.map(async source => {
+    try {
+      const file = await realpath(source);
+      return (await stat(file)).isDirectory() ? file : null;
+    } catch { return null; }
+  })) : [];
+  const { ids, added } = isWorkspace ? library.importNotes(files, categoryId, folders.filter(Boolean)) : library.addNotes(files, categoryId);
+  if (openFirst || (isWorkspace && files.length === 1 && added === 0)) await openNote(ids[0]);
   return `已添加 ${added} 个文件${skipped.length ? `，跳过 ${skipped.length} 项` : ''}。`;
 }
 
 async function registerPluginNote(file) {
   const { files } = await scanNotes([file]);
   if (!files.length) throw new Error('笔记已创建，但无法登记到笔记库。');
-  const { ids } = library.addNotes(files, null);
+  const { ids } = library.root ? library.importNotes(files, null) : library.addNotes(files, null);
   try {
     await openNote(ids[0]);
     return {};
@@ -315,12 +325,102 @@ function isEditorMainFrame(event) {
   return url?.origin === origin && url.pathname === '/' && url.searchParams.get('pmaster') === '1';
 }
 
+async function closeWorkspaceTabs() {
+  await saveNote();
+  for (const tab of tabs.filter(tab => tab.id !== activeId)) await closeTab(tab.id);
+  if (activeId) await closeTab(activeId);
+}
+
+function rememberWorkspace(root) {
+  const pending = workspacePreference + '.tmp';
+  writeFileSync(pending, JSON.stringify(root ?? null));
+  renameSync(pending, workspacePreference);
+}
+
+async function selectWorkspace(migrate) {
+  const selection = await dialog.showOpenDialog(window, {
+    title: migrate ? '复制旧库到工作目录' : '创建或打开工作目录',
+    defaultPath: library.root, properties: ['openDirectory', 'createDirectory'],
+  });
+  if (selection.canceled || !selection.filePaths[0]) return;
+  await closeWorkspaceTabs();
+  const next = openWorkspace(selection.filePaths[0]);
+  try {
+    const failures = migrate ? next.migrate(legacyLibrary.snapshot()) : [];
+    rememberWorkspace(next.root);
+    if (library !== legacyLibrary) library.close();
+    library = next;
+    if (failures.length) return '部分笔记未迁入：' + failures.join('、');
+  } catch (error) {
+    next.close();
+    throw error;
+  }
+}
+
+async function renameWorkspaceNote(id, name) {
+  if (!library.root) throw new Error('请先打开工作目录。');
+  const original = library.note(id).path;
+  const target = path.join(path.dirname(original), validName(name, path.extname(original)));
+  if (original === target) return;
+  const tab = tabs.find(item => item.id === id);
+  if (activeId === id) await saveNote();
+  if (tab) await closeTab(id);
+  try {
+    try {
+      await link(original, target);
+    } catch (error) {
+      if (!['ENOTSUP', 'ENOSYS', 'EXDEV', 'EPERM'].includes(error.code)) throw error;
+      await copyFile(original, target, constants.COPYFILE_EXCL);
+    }
+    try {
+      library.relocate(id, target);
+      try { await unlink(original); }
+      catch (error) {
+        library.relocate(id, original);
+        throw error;
+      }
+    } catch (error) {
+      await unlink(target);
+      throw error;
+    }
+  } finally {
+    if (tab) {
+      await openNote(id);
+      await setMode(tab.mode);
+    }
+  }
+}
+
 function installCommands() {
   ipcMain.on('workspace:plugin-context', event => {
     if (isEditorMainFrame(event)) pluginHost?.notifyContext();
   });
   const commands = {
     'snapshot': () => undefined,
+    'open-workspace': () => selectWorkspace(false),
+    'migrate-workspace': () => selectWorkspace(true),
+    'legacy-workspace': async () => {
+      if (!library.root) return;
+      await closeWorkspaceTabs();
+      rememberWorkspace(null);
+      library.close();
+      library = legacyLibrary;
+    },
+    'refresh-workspace': async () => {
+      if (!library.root) return;
+      await closeWorkspaceTabs();
+      library.refresh();
+    },
+    'reveal-workspace': () => { if (library.root) return shell.openPath(library.root); },
+    'rename-note': renameWorkspaceNote,
+    'delete-note': async id => {
+      if (!library.root) throw new Error('请先打开工作目录。');
+      const note = library.note(id);
+      if (activeId === id) await saveNote();
+      await closeTab(id);
+      await shell.trashItem(note.path);
+      library.forget(id);
+    },
     'open-settings': () => { void openEditorSettings().catch(error => publish(error.message)); },
     'application-menu': (id, x, y) => {
       const menu = Menu.getApplicationMenu()?.getMenuItemById(id)?.submenu;
@@ -339,12 +439,22 @@ function installCommands() {
     },
     'drop-files': (paths, categoryId) => importNotes(paths.filter(file => typeof file === 'string' && path.isAbsolute(file)), categoryId),
     'new-note': async categoryId => {
+      if (library.root) throw new Error('请先输入文件名。');
       const selection = await dialog.showSaveDialog(window, { defaultPath: '未命名.md', filters: formats });
       if (selection.canceled || !selection.filePath) return;
       const file = markdownExtensions.includes(path.extname(selection.filePath).toLowerCase())
         ? selection.filePath : `${selection.filePath}.md`;
       await writeFile(file, '', { flag: 'wx' });
       return importNotes([file], categoryId, true);
+    },
+    'create-workspace-note': async (name, categoryId) => {
+      if (!library.root) throw new Error('请先打开工作目录。');
+      const file = path.join(library.root, validName(name));
+      await writeFile(file, '', { flag: 'wx' });
+      let result;
+      try { result = library.addNotes([file], categoryId); }
+      catch (error) { await unlink(file); throw error; }
+      await openNote(result.ids[0]);
     },
     'open-note': openNote,
     'close-tab': closeTab,
@@ -362,7 +472,10 @@ function installCommands() {
     'reorder-category': (id, anchorId, after) => library.reorderCategory(id, anchorId, after),
     'remove-category': id => library.removeCategory(id),
     'move-note': (id, categoryId) => library.moveNote(id, categoryId),
-    'remove-note': async id => { await closeTab(id); library.removeNote(id); },
+    'remove-note': async id => {
+      if (!library.root) await closeTab(id);
+      library.removeNote(id);
+    },
     'reveal-note': id => shell.showItemInFolder(library.note(id).path),
   };
   ipcMain.handle('workspace:command', (event, command, ...args) => {
@@ -425,7 +538,7 @@ function createWindow() {
   safeEditorNavigation(editor.webContents);
   pluginEditor = createPluginEditor({ editorCommand, getActiveNote: () => activeId ? library.note(activeId) : null,
     focusEditor: () => editor.webContents.focus() });
-  pluginHost = createPluginHost({ window, profile, editor: pluginEditor, registerNote: registerPluginNote, serialize,
+  pluginHost = createPluginHost({ window, profile, editor: pluginEditor, registerNote: registerPluginNote, getWorkspace: () => library.root, serialize,
     onChange: refreshPluginLayout });
   layoutWorkspace();
   window.on('resize', () => { layoutWorkspace(); publish(); });
@@ -467,7 +580,15 @@ function createWindow() {
 
 async function start() {
   mkdirSync(profile, { recursive: true });
-  library = openLibrary(path.join(profile, 'library.sqlite'));
+  legacyLibrary = openLibrary(path.join(profile, 'library.sqlite'));
+  library = legacyLibrary;
+  let workspaceError;
+  try {
+    const root = JSON.parse(readFileSync(workspacePreference, 'utf8'));
+    if (root) library = openWorkspace(root);
+  } catch (error) {
+    if (error.code !== 'ENOENT' || error.path !== workspacePreference) workspaceError = error;
+  }
   await startService();
   installCommands();
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -481,6 +602,7 @@ async function start() {
     { id: 'edit', label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   ]));
   await createWindow();
+  if (workspaceError) publish('无法打开上次的工作目录。' + workspaceError.message);
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -499,7 +621,8 @@ else {
       try {
         await Promise.allSettled([pluginHost?.dispose(), stopService?.()]);
       } finally {
-        library?.close();
+        if (library !== legacyLibrary) library?.close();
+        legacyLibrary?.close();
       }
     }).catch(console.error).finally(() => {
       shutdownComplete = true;

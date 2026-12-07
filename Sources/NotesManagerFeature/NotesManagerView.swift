@@ -24,6 +24,7 @@ public struct NotesManagerView: View {
     @State private var changingDocument = false
     @State private var importing = false
     @State private var importFeedback: NotesImportFeedback?
+    @State private var tabStripOffset: CGFloat = 0
     private let launcher = NotesWindowLauncher()
     private let pluginRailWidth: CGFloat = 34
     private let minimumPluginWidth: CGFloat = 195
@@ -78,8 +79,10 @@ public struct NotesManagerView: View {
             NotesFileSidebar(library: library, isVisible: isVisible, selectedCategory: $selectedCategory,
                              activeFile: editor.showsDocument ? editor.document?.file : nil,
                              importing: importing, importFeedback: importFeedback,
-                             onOpen: openFile, onAdd: chooseItems, onDrop: receiveFiles)
+                             onOpen: openFile, onAdd: chooseItems, onDrop: receiveFiles,
+                             onWorkspace: manageWorkspace, onFileAction: manageFile)
                 .frame(minWidth: 220, idealWidth: 265, maxWidth: 360)
+                .ignoresSafeArea(.container, edges: .top)
             content
                 .frame(minWidth: minimumContentWidth, maxWidth: .infinity)
                 .ignoresSafeArea(.container, edges: .top)
@@ -243,14 +246,11 @@ public struct NotesManagerView: View {
             if editor.documents.isEmpty {
                 Spacer(minLength: 0)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 1) {
-                        ForEach(editor.documents) { document in
-                            tab(document)
-                        }
-                    }
+                GeometryReader { geometry in
+                    tabStrip(availableWidth: geometry.size.width)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 38)
+                .layoutPriority(1)
             }
             if let progressTitle, !editor.documents.isEmpty {
                 ProgressView().controlSize(.small).accessibilityLabel(progressTitle)
@@ -284,6 +284,63 @@ public struct NotesManagerView: View {
         .controlSize(.small)
         .frame(height: 44)
         .background(.bar)
+    }
+
+    private func tabStrip(availableWidth: CGFloat) -> some View {
+        let documents = editor.documents
+        let tabWidth = min(180, max(110, floor((availableWidth + 1) / CGFloat(max(1, documents.count))) - 1))
+        let stride = tabWidth + 1
+        let contentWidth = stride * CGFloat(documents.count) - 1
+        let overflows = contentWidth > availableWidth + 0.5
+        let viewport = max(1, availableWidth - (overflows ? 44 : 0))
+        let offset = max(0, min(tabStripOffset, contentWidth - viewport))
+        return ScrollViewReader { scroll in
+            HStack(spacing: 0) {
+                if overflows {
+                    tabArrow("向左滚动标签", symbol: "chevron.left", enabled: offset > 1) {
+                        let index = max(0, Int(ceil(offset / stride)) - 1)
+                        if documents.indices.contains(index) { scroll.scrollTo(documents[index].id, anchor: .leading) }
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 1) {
+                        ForEach(documents) { document in
+                            tab(document)
+                                .frame(width: tabWidth)
+                                .id(document.id)
+                        }
+                    }
+                    .background { TabScrollObserver { tabStripOffset = $0 } }
+                }
+                .clipped()
+                if overflows {
+                    tabArrow("向右滚动标签", symbol: "chevron.right", enabled: offset + viewport < contentWidth - 1) {
+                        let index = min(documents.count - 1, Int(floor((offset + viewport + 1) / stride)))
+                        if documents.indices.contains(index) { scroll.scrollTo(documents[index].id, anchor: .trailing) }
+                    }
+                }
+            }
+            .onChange(of: editor.document?.id, initial: true) { _, id in
+                if let id { scroll.scrollTo(id) }
+            }
+            .onChange(of: viewport) { _, _ in
+                if let id = editor.document?.id { scroll.scrollTo(id) }
+            }
+        }
+    }
+
+    private func tabArrow(_ title: String, symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .frame(width: 22, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.45))
+        .accessibilityLabel(title)
+        .help(title)
+        .disabled(!enabled)
     }
 
     private var workspaceTools: some View {
@@ -332,10 +389,13 @@ public struct NotesManagerView: View {
         let active = editor.document?.file == document.file
         return HStack(spacing: 6) {
             Button { openFile(document.file) } label: {
-                Label(document.file.lastPathComponent, systemImage: "doc.text")
+                HStack(spacing: 5) {
+                    Image(systemName: "doc.text")
+                    Text(document.file.lastPathComponent)
+                        .lineLimit(1).truncationMode(.tail)
+                }
                     .font(.system(size: 14, weight: active ? .medium : .regular))
-                    .lineLimit(1).truncationMode(.middle)
-                    .frame(minWidth: 90, maxWidth: 245, minHeight: 38, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -360,7 +420,10 @@ public struct NotesManagerView: View {
         pendingFile = file
         Task {
             defer { pendingFile = nil }
-            do { try await launcher.open(file) }
+            do {
+                if let root = library.workspace { _ = try WorkspaceFiles.relative(file, in: root) }
+                try await launcher.open(file)
+            }
             catch { library.error = error.localizedDescription }
         }
     }
@@ -606,6 +669,87 @@ public struct NotesManagerView: View {
         Task { await submitImport(panel.urls, to: category) }
     }
 
+    private func manageWorkspace(_ action: WorkspaceAction) {
+        guard !busy, !importing else { return }
+        var directory = library.workspace
+        if action == .open || action == .migrate {
+            let panel = NSOpenPanel()
+            panel.title = action == .open ? "创建或打开工作目录" : "复制旧库到工作目录"
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let selected = panel.url else { return }
+            directory = selected
+        } else if action == .legacy {
+            directory = nil
+        }
+        changingDocument = true
+        Task {
+            defer { changingDocument = false }
+            do {
+                for document in editor.documents.reversed() { try await editor.close(document.file) }
+                selectedCategory = nil
+                importFeedback = nil
+                if action == .migrate, let directory { await library.migrateLegacy(to: directory) }
+                else { await library.openWorkspace(directory) }
+                notifyVisiblePlugins()
+            } catch { library.error = error.localizedDescription }
+        }
+    }
+
+    private func manageFile(_ action: WorkspaceFileAction) {
+        guard !busy, !importing else { return }
+        let alert = NSAlert()
+        let field = NSTextField(string: "")
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        switch action {
+        case .create:
+            alert.messageText = "新建笔记"
+            field.stringValue = "未命名"
+        case .rename(let file):
+            alert.messageText = "改名"
+            field.stringValue = file.fileURL.deletingPathExtension().lastPathComponent
+        case .trash(let file):
+            alert.messageText = "删除库内文件「\(file.name)」？"
+            alert.informativeText = "文件将移到废纸篓。"
+        }
+        if case .trash = action {
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: "移到废纸篓").keyEquivalent = ""
+        } else {
+            alert.addButton(withTitle: "确认")
+            alert.addButton(withTitle: "取消")
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+        }
+        let response = alert.runModal()
+        changingDocument = true
+        Task {
+            defer { changingDocument = false }
+            do {
+                switch action {
+                case .create:
+                    guard response == .alertFirstButtonReturn else { return }
+                    if let file = await library.createNote(named: field.stringValue, category: selectedCategory) {
+                        try await editor.open(file)
+                    }
+                case .rename(let file):
+                    guard response == .alertFirstButtonReturn else { return }
+                    let wasOpen = editor.documents.contains { $0.file == file.fileURL }
+                    try await editor.close(file.fileURL)
+                    let renamed = await library.rename(file.id, to: field.stringValue)
+                    if wasOpen { try await editor.open(renamed ?? file.fileURL) }
+                case .trash(let file):
+                    guard response == .alertSecondButtonReturn else { return }
+                    try await editor.close(file.fileURL)
+                    await library.trash(file.id)
+                }
+            } catch { library.error = error.localizedDescription }
+            notifyVisiblePlugins()
+        }
+    }
+
     private func receiveFiles(_ urls: [URL], _ target: UUID?) -> Bool {
         guard isVisible, library.isLoaded, !importing, !urls.isEmpty else { return false }
         importing = true
@@ -621,6 +765,9 @@ public struct NotesManagerView: View {
             return
         }
         guard let result = await library.importEntries(urls, to: target) else { return }
+        if library.workspace != nil, urls.count == 1, result.duplicates == 1 {
+            openFile(urls[0].resolvingSymlinksInPath().standardizedFileURL)
+        }
         let skipped = result.skipped
         var parts: [String] = []
         if result.addedFiles > 0 { parts.append("新增 \(result.addedFiles) 个文件") }
@@ -629,5 +776,39 @@ public struct NotesManagerView: View {
         if skipped > 0 { parts.append("跳过 \(skipped) 项") }
         importFeedback = NotesImportFeedback(target: target, result: result,
             message: parts.isEmpty ? "没有新增入口" : parts.joined(separator: "，"))
+    }
+}
+
+private struct TabScrollObserver: NSViewRepresentable {
+    let onScroll: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> OffsetView { OffsetView() }
+
+    func updateNSView(_ view: OffsetView, context: Context) { view.onScroll = onScroll }
+
+    final class OffsetView: NSView {
+        var onScroll: ((CGFloat) -> Void)?
+        private var observation: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observation { NotificationCenter.default.removeObserver(observation) }
+            observation = nil
+            guard window != nil, let clip = enclosingScrollView?.contentView else { return }
+            clip.postsBoundsChangedNotifications = true
+            observation = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
+                                                                  object: clip, queue: .main) { [weak self, weak clip] _ in
+                guard let clip else { return }
+                self?.onScroll?(clip.bounds.minX)
+            }
+            DispatchQueue.main.async { [weak self, weak clip] in
+                guard let clip else { return }
+                self?.onScroll?(clip.bounds.minX)
+            }
+        }
+
+        deinit {
+            if let observation { NotificationCenter.default.removeObserver(observation) }
+        }
     }
 }

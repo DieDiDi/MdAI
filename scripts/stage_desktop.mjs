@@ -23,7 +23,7 @@ export async function stageDesktop(resources, { smoke = false } = {}) {
     fs.cpSync(path.join(editorSource, 'dist'), dist, { recursive: true });
     const desktop = path.join(dist, 'main', 'desktop');
     fs.mkdirSync(desktop);
-    for (const name of ['main.cjs', 'library.cjs', 'preload.cjs', 'editor-preload.cjs', 'plugin-editor.cjs', 'plugin-host.cjs', 'plugin-preload.cjs', 'renderer']) {
+    for (const name of ['main.cjs', 'library.cjs', 'workspace-library.cjs', 'preload.cjs', 'editor-preload.cjs', 'plugin-editor.cjs', 'plugin-host.cjs', 'plugin-preload.cjs', 'renderer']) {
       fs.cpSync(path.join(root, 'Desktop', name), path.join(desktop, name), { recursive: true });
     }
     fs.copyFileSync(path.join(root, 'Resources', 'AppIcon.png'), path.join(desktop, 'renderer', 'icon.png'));

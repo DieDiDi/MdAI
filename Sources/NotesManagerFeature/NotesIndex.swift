@@ -91,7 +91,32 @@ private final class NotesConnection {
 actor NotesIndex {
     let legacyURL: URL
     private var connection: NotesConnection?
-    init(legacyURL: URL) { self.legacyURL = legacyURL }
+    let workspace: URL?
+    init(legacyURL: URL, workspace: URL? = nil) {
+        self.legacyURL = legacyURL
+        self.workspace = workspace
+    }
+
+    private func storedPath(_ file: URL) throws -> String {
+        guard let workspace else { return file.resolvingSymlinksInPath().standardizedFileURL.path }
+        return try WorkspaceFiles.relative(file, in: workspace)
+    }
+
+    func migrate(_ data: NotesLibraryData) throws {
+        let db = try database()
+        try db.transaction {
+            for category in data.categories where try db.query("SELECT 1 FROM categories WHERE id=?", [category.id.uuidString]).isEmpty {
+                try insert(category, in: db)
+            }
+            for file in data.files {
+                if try db.query("SELECT 1 FROM files WHERE path=?", [try storedPath(file.fileURL)]).isEmpty {
+                    try insert(file, in: db)
+                } else {
+                    try db.query("UPDATE files SET category=? WHERE path=?", [file.categoryID?.uuidString, try storedPath(file.fileURL)])
+                }
+            }
+        }
+    }
 
     private func database() throws -> NotesConnection {
         guard let connection else { throw NotesIndexError("笔记索引尚未加载。") }
@@ -115,7 +140,7 @@ actor NotesIndex {
                     category TEXT REFERENCES categories(id) DEFERRABLE INITIALLY DEFERRED)
                     """)
                 try db.query("CREATE INDEX files_category ON files(category)")
-                if FileManager.default.fileExists(atPath: legacyURL.path) {
+                if workspace == nil, FileManager.default.fileExists(atPath: legacyURL.path) {
                     let decoder = JSONDecoder()
                     decoder.dateDecodingStrategy = .iso8601
                     let old = try decoder.decode(NotesLibraryData.self, from: Data(contentsOf: legacyURL))
@@ -157,7 +182,14 @@ actor NotesIndex {
     private func files(in db: NotesConnection, where clause: String = "", _ args: [String?] = []) throws -> [NoteItem] {
         try db.query("SELECT id,path,category FROM files " + clause, args).map { r in
             guard let id = UUID(uuidString: r[0] ?? ""), let path = r[1] else { throw NotesIndexError("文件记录损坏。") }
-            return NoteItem(id: id, fileURL: URL(fileURLWithPath: path, isDirectory: false), categoryID: r[2].flatMap(UUID.init(uuidString:)))
+            let url: URL
+            if let workspace {
+                url = workspace.appendingPathComponent(path)
+                guard !path.isEmpty, path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({
+                    !$0.isEmpty && $0 != "." && $0 != ".."
+                }), !path.hasPrefix(".mdai/") else { throw NotesIndexError("工作目录中的路径无效。") }
+            } else { url = URL(fileURLWithPath: path) }
+            return NoteItem(id: id, fileURL: url, categoryID: r[2].flatMap(UUID.init(uuidString:)))
         }
     }
 
@@ -169,7 +201,7 @@ actor NotesIndex {
 
     private func insert(_ f: NoteItem, in db: NotesConnection) throws {
         try db.query("INSERT INTO files VALUES(?,?,?)", [f.id.uuidString,
-            f.fileURL.resolvingSymlinksInPath().standardizedFileURL.path, f.categoryID?.uuidString])
+            try storedPath(f.fileURL), f.categoryID?.uuidString])
     }
 
     private func checkTarget(_ id: UUID?, in db: NotesConnection) throws {
@@ -178,13 +210,25 @@ actor NotesIndex {
         }
     }
 
+    private func checkCategoryName(_ name: String, parent: UUID?, excluding id: UUID, in db: NotesConnection) throws {
+        let key = name.precomposedStringWithCanonicalMapping
+        if try !db.query("SELECT 1 FROM categories WHERE parent IS ? AND name_key=? AND id<>?",
+                         [parent?.uuidString, key, id.uuidString]).isEmpty {
+            throw NotesIndexError("同一级已存在名为「\(name)」的分类。")
+        }
+    }
+
+    private func nextCategoryPosition(in db: NotesConnection) throws -> Int {
+        Int(try db.query("SELECT COALESCE(MAX(position),-1)+1 FROM categories")[0][0] ?? "") ?? 0
+    }
+
     func importScan(_ scan: NotesImportScan, to target: UUID?) throws -> (NotesChange, NotesImportResult) {
         let db = try database()
         return try db.transaction {
             try checkTarget(target, in: db)
             var change = NotesChange()
             var result = NotesImportResult(skipped: scan.skipped)
-            var next = Int(try db.query("SELECT COALESCE(MAX(position),-1)+1 FROM categories")[0][0] ?? "") ?? 0
+            var next = try nextCategoryPosition(in: db)
             func add(_ entry: NotesImportScan.Entry, to parent: UUID?) throws -> UUID? {
                 switch entry {
                 case .folder(let name, let children):
@@ -204,7 +248,7 @@ actor NotesIndex {
                     return id
                 case .file(let url):
                     let item = NoteItem(fileURL: url, categoryID: parent)
-                    try db.query("INSERT INTO files VALUES(?,?,?) ON CONFLICT(path) DO NOTHING", [item.id.uuidString, url.path, parent?.uuidString])
+                    try db.query("INSERT INTO files VALUES(?,?,?) ON CONFLICT(path) DO NOTHING", [item.id.uuidString, try storedPath(url), parent?.uuidString])
                     if sqlite3_changes(db.handle) == 0 { result.duplicates += 1 }
                     else {
                         change.saved.files.append(item)
@@ -240,6 +284,71 @@ actor NotesIndex {
         }
     }
 
+    func moveCategory(_ id: UUID, to target: UUID?) throws -> NotesChange? {
+        let db = try database()
+        return try db.transaction {
+            guard var category = try categories(in: db, where: "WHERE id=?", [id.uuidString]).first else {
+                throw NotesIndexError("分类已移除。")
+            }
+            guard category.parentID != target else { return nil }
+            try checkTarget(target, in: db)
+            if let target {
+                // UNION terminates even if a previous index contains a cycle.
+                let root = try db.query("""
+                    WITH RECURSIVE ancestors(id, parent) AS (
+                        SELECT id, parent FROM categories WHERE id=?
+                        UNION
+                        SELECT c.id, c.parent FROM categories c JOIN ancestors a ON c.id=a.parent
+                    )
+                    SELECT 1 FROM ancestors WHERE parent IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM ancestors WHERE id=?)
+                    """, [target.uuidString, id.uuidString])
+                guard !root.isEmpty else {
+                    throw NotesIndexError("不能把分类移动到自己或其下级分类中。")
+                }
+            }
+            try checkCategoryName(category.name, parent: target, excluding: id, in: db)
+            category.parentID = target
+            category.sortOrder = try nextCategoryPosition(in: db)
+            category.updatedAt = Date()
+            try db.query("UPDATE categories SET parent=?,position=?,updated=? WHERE id=?",
+                         [target?.uuidString, String(category.sortOrder),
+                          String(category.updatedAt.timeIntervalSinceReferenceDate), id.uuidString])
+            return NotesChange(saved: NotesLibraryData(categories: [category]))
+        }
+    }
+
+    func reorderCategory(_ id: UUID, before siblingID: UUID?, in parent: UUID?) throws -> NotesChange? {
+        let db = try database()
+        return try db.transaction {
+            var siblings = try categories(in: db, where: "WHERE parent IS ? ORDER BY position,id", [parent?.uuidString])
+            guard let from = siblings.firstIndex(where: { $0.id == id }) else {
+                throw NotesIndexError("要排序的分类已移除或不在这一层。")
+            }
+            guard siblingID != id else { return nil }
+            let moved = siblings.remove(at: from)
+            let to: Int
+            if let siblingID {
+                guard let destination = siblings.firstIndex(where: { $0.id == siblingID }) else {
+                    throw NotesIndexError("排序目标已移除或不在这一层。")
+                }
+                to = destination
+            } else {
+                to = siblings.count
+            }
+            guard to != from else { return nil }
+            siblings.insert(moved, at: to)
+
+            var changed: [NoteCategory] = []
+            for (position, var category) in siblings.enumerated() where category.sortOrder != position {
+                category.sortOrder = position
+                try db.query("UPDATE categories SET position=? WHERE id=?", [String(position), category.id.uuidString])
+                changed.append(category)
+            }
+            return NotesChange(saved: NotesLibraryData(categories: changed))
+        }
+    }
+
     func relocate(_ id: UUID, to url: URL) throws -> NotesChange {
         let db = try database()
         let file = url.resolvingSymlinksInPath().standardizedFileURL
@@ -247,10 +356,10 @@ actor NotesIndex {
             throw NotesIndexError("请选择一个现有文件。")
         }
         return try db.transaction {
-            if try !db.query("SELECT 1 FROM files WHERE path=? AND id<>?", [file.path, id.uuidString]).isEmpty {
+            if try !db.query("SELECT 1 FROM files WHERE path=? AND id<>?", [try storedPath(file), id.uuidString]).isEmpty {
                 throw NotesIndexError("这个文件已经登记。")
             }
-            try db.query("UPDATE files SET path=? WHERE id=?", [file.path,id.uuidString])
+            try db.query("UPDATE files SET path=? WHERE id=?", [try storedPath(file),id.uuidString])
             return try NotesChange(saved: NotesLibraryData(files: files(in: db, where: "WHERE id=?", [id.uuidString])))
         }
     }
@@ -261,6 +370,21 @@ actor NotesIndex {
         for start in stride(from: 0, to: arguments.count, by: batchSize) {
             let batch = Array(arguments[start..<min(start + batchSize, arguments.count)])
             try body(Array(repeating: "?", count: batch.count).joined(separator: ","), batch)
+        }
+    }
+
+    func removeWorkspaceEntries(_ selection: NotesSelection) throws -> NotesChange {
+        let db = try database()
+        return try db.transaction {
+            var change = NotesChange(removed: NotesSelection(categories: selection.categories))
+            try forIDBatches(selection.files) { placeholders, arguments in
+                try db.query("UPDATE files SET category=NULL WHERE id IN (\(placeholders))", arguments)
+                change.saved.files += try files(in: db, where: "WHERE id IN (\(placeholders))", arguments)
+            }
+            try forIDBatches(selection.categories) { placeholders, arguments in
+                try db.query("DELETE FROM categories WHERE id IN (\(placeholders))", arguments)
+            }
+            return change
         }
     }
 
@@ -296,13 +420,13 @@ actor NotesIndex {
                 c = existing
             } else {
                 try checkTarget(parent, in: db)
-                let next = Int(try db.query("SELECT COALESCE(MAX(position),-1)+1 FROM categories")[0][0] ?? "") ?? 0
+                let next = try nextCategoryPosition(in: db)
                 c = NoteCategory(name: name, parentID: parent, sortOrder: next)
             }
-            let key = name.precomposedStringWithCanonicalMapping
-            if (id == nil || c.name != name), try !db.query("SELECT 1 FROM categories WHERE parent IS ? AND name_key=? AND id<>?", [c.parentID?.uuidString,key,c.id.uuidString]).isEmpty {
-                throw NotesIndexError("同一级已存在名为「\(name)」的分类。")
+            if id == nil || c.name != name {
+                try checkCategoryName(name, parent: c.parentID, excluding: c.id, in: db)
             }
+            let key = name.precomposedStringWithCanonicalMapping
             c.name = name
             c.icon = icon
             c.colorHex = color

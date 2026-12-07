@@ -124,6 +124,7 @@ final class NoteTreeView: NSOutlineView {
 
 struct NotesOutline: NSViewRepresentable {
     var sidebar: NotesFileSidebar
+    let categorySameLevelOnly: Bool
     @Environment(\.colorScheme) var scheme
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -161,7 +162,7 @@ struct NotesOutline: NSViewRepresentable {
             guard let outline else { return }
             c?.removeSelection(in: outline)
         }
-        outline.registerForDraggedTypes([Coordinator.noteType, .fileURL])
+        outline.registerForDraggedTypes([Coordinator.noteType, Coordinator.categoryType, .fileURL])
         outline.setDraggingSourceOperationMask(.move, forLocal: true)
         outline.setDraggingSourceOperationMask([], forLocal: false)
         let scroll = NSScrollView()
@@ -178,6 +179,7 @@ struct NotesOutline: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         static let noteType = NSPasteboard.PasteboardType("com.vibecoding.projectmanage.MdAI.note-entry")
+        static let categoryType = NSPasteboard.PasteboardType("com.vibecoding.projectmanage.MdAI.note-category")
         private var host: NotesOutline
         private var sidebar: NotesFileSidebar { host.sidebar }
         private var lib: NotesLibrary { sidebar.library }
@@ -188,7 +190,13 @@ struct NotesOutline: NSViewRepresentable {
         private var activeFile: URL?
         private var lastFeedback: UUID?
         private var selectedCategory: UUID?
-        init(_ host: NotesOutline) { self.host = host }
+        private var expandedCategories: Set<UUID>
+        private var restoringExpansion = false
+
+        init(_ host: NotesOutline) {
+            self.host = host
+            expandedCategories = host.sidebar.library.loadExpandedCategories()
+        }
 
         private func node(_ key: NoteRow) -> NoteNode {
             if let n = nodes[key] { return n }
@@ -197,7 +205,7 @@ struct NotesOutline: NSViewRepresentable {
             return n
         }
 
-        func update(_ new: NotesOutline, _ tree: NoteTreeView) {
+        func update(_ new: NotesOutline, _ tree: NSOutlineView) {
             let changedAppearance = new.scheme != host.scheme
             host = new
             let changed = revision != lib.revision
@@ -205,19 +213,22 @@ struct NotesOutline: NSViewRepresentable {
                 let selection = selectedNodes(in: tree)
                 categories = lib.categoryChildren
                 files = lib.fileChildren
+                restoringExpansion = true
                 if !changedAppearance, revision + 1 == lib.revision, revision >= 0, let affected = lib.affectedFolders,
                    !affected.contains(nil) {
                     for id in affected.compactMap({ $0 }) {
                         tree.reloadItem(node(.category(id)), reloadChildren: true)
                     }
                 } else {
-                    let expanded = nodes.values.compactMap { entry -> UUID? in
-                        guard let id = entry.key.categoryID, tree.isItemExpanded(entry) else { return nil }
-                        return id
-                    }
-                    let initial = revision < 0 || nodes.isEmpty
                     tree.reloadData()
-                    for id in initial ? Array(lib.categoriesByID.keys) : expanded { reveal(id, in: tree) }
+                    restoreExpandedChildren(of: nil, in: tree)
+                    if lib.revision > 0 {
+                        let existing = expandedCategories.intersection(lib.categoriesByID.keys)
+                        if existing != expandedCategories {
+                            expandedCategories = existing
+                            lib.saveExpandedCategories(existing)
+                        }
+                    }
                     nodes = nodes.filter { key, _ in
                         switch key {
                         case .file(let id): return lib.filesByID[id] != nil
@@ -225,6 +236,7 @@ struct NotesOutline: NSViewRepresentable {
                         }
                     }
                 }
+                restoringExpansion = false
                 let visibleSelection = selection.compactMap { entry -> Int? in
                     let row = tree.row(forItem: entry)
                     return row >= 0 ? row : nil
@@ -255,6 +267,36 @@ struct NotesOutline: NSViewRepresentable {
                 }
             }
             activeFile = sidebar.activeFile
+        }
+
+        private func restoreExpandedChildren(of parent: UUID?, in tree: NSOutlineView) {
+            var pending = categories[parent] ?? []
+            while let id = pending.popLast() {
+                guard expandedCategories.contains(id) else { continue }
+                tree.expandItem(node(.category(id)))
+                pending.append(contentsOf: categories[id] ?? [])
+            }
+        }
+
+        func outlineViewItemDidExpand(_ notification: Notification) {
+            guard !restoringExpansion, let tree = notification.object as? NSOutlineView,
+                  let id = (notification.userInfo?["NSObject"] as? NoteNode)?.key.categoryID else { return }
+            if expandedCategories.insert(id).inserted { lib.saveExpandedCategories(expandedCategories) }
+            restoringExpansion = true
+            restoreExpandedChildren(of: id, in: tree)
+            restoringExpansion = false
+        }
+
+        func outlineViewItemDidCollapse(_ notification: Notification) {
+            guard !restoringExpansion, let tree = notification.object as? NSOutlineView,
+                  let entry = notification.userInfo?["NSObject"] as? NoteNode,
+                  let id = entry.key.categoryID else { return }
+            // AppKit also collapses descendants. Retain their preferences while they are hidden.
+            Task { [weak self, weak tree] in
+                guard let self, let tree, tree.row(forItem: entry) >= 0, !tree.isItemExpanded(entry),
+                      expandedCategories.remove(id) != nil else { return }
+                lib.saveExpandedCategories(expandedCategories)
+            }
         }
 
         private func reveal(_ id: UUID, in tree: NSOutlineView) {
@@ -321,7 +363,7 @@ struct NotesOutline: NSViewRepresentable {
                 if tree.isItemExpanded(n) { tree.collapseItem(n) } else { tree.expandItem(n) }
             }
         }
-        private func selectedNodes(in tree: NoteTreeView) -> [NoteNode] {
+        private func selectedNodes(in tree: NSOutlineView) -> [NoteNode] {
             tree.selectedRowIndexes.compactMap { tree.item(atRow: $0) as? NoteNode }
         }
 
@@ -357,11 +399,17 @@ struct NotesOutline: NSViewRepresentable {
         }
 
         func dragWriter(_ row: Int, in tree: NoteTreeView) -> NSPasteboardWriting? {
-            guard case .file = (tree.item(atRow: row) as? NoteNode)?.key else { return nil }
-            let ids = selection(in: tree).files
-            guard !ids.isEmpty, ids.count == tree.numberOfSelectedRows else { return nil }
+            guard let key = (tree.item(atRow: row) as? NoteNode)?.key else { return nil }
             let writer = NSPasteboardItem()
-            writer.setString(ids.map(\.uuidString).joined(separator: ","), forType: Self.noteType)
+            switch key {
+            case .category(let id):
+                guard tree.numberOfSelectedRows == 1 else { return nil }
+                writer.setString(id.uuidString, forType: Self.categoryType)
+            case .file:
+                let ids = selection(in: tree).files
+                guard !ids.isEmpty, ids.count == tree.numberOfSelectedRows else { return nil }
+                writer.setString(ids.map(\.uuidString).joined(separator: ","), forType: Self.noteType)
+            }
             return writer
         }
 
@@ -382,33 +430,116 @@ struct NotesOutline: NSViewRepresentable {
             case .category(let id): return id
             }
         }
+
+        private struct CategoryDrop {
+            let source: UUID
+            let parent: UUID?
+            var insertion: (index: Int, before: UUID?)? = nil
+        }
+
+        private func categoryDrop(_ tree: NSOutlineView, _ info: NSDraggingInfo, item: Any?, index: Int) -> CategoryDrop? {
+            guard let value = info.draggingPasteboard.string(forType: Self.categoryType),
+                  let source = UUID(uuidString: value), let moving = lib.categoriesByID[source] else { return nil }
+            let point = tree.convert(info.draggingLocation, from: nil)
+            let row = tree.row(at: point)
+            if row >= 0 {
+                if let hoveredID = (tree.item(atRow: row) as? NoteNode)?.key.categoryID,
+                   let hovered = lib.categoriesByID[hoveredID] {
+                    let frame = tree.rect(ofRow: row)
+                    let edgeHeight = frame.height / 4
+                    let before = point.y < frame.minY + edgeHeight
+                    let after = point.y >= frame.maxY - edgeHeight
+                    if !before, !after {
+                        return categoryMove(source, to: hoveredID)
+                    }
+                    if hovered.parentID == moving.parentID,
+                       let hoveredIndex = categories[moving.parentID]?.firstIndex(of: hoveredID) {
+                        // The lower edge of an expanded sibling inserts after its whole branch.
+                        return categoryReorder(moving, at: hoveredIndex + (after ? 1 : 0))
+                    }
+                }
+                let proposedParent = (item as? NoteNode)?.key.categoryID
+                if index >= 0, item == nil || proposedParent != nil, proposedParent == moving.parentID {
+                    return categoryReorder(moving, at: index)
+                }
+                guard item == nil, index >= 0 else { return nil }
+            }
+            return categoryMove(source, to: nil)
+        }
+
+        private func categoryMove(_ source: UUID, to parent: UUID?) -> CategoryDrop? {
+            guard !host.categorySameLevelOnly, lib.canMoveCategory(source, to: parent) else { return nil }
+            return CategoryDrop(source: source, parent: parent)
+        }
+
+        private func categoryReorder(_ moving: NoteCategory, at index: Int) -> CategoryDrop? {
+            let siblings = categories[moving.parentID, default: []]
+            guard let from = siblings.firstIndex(of: moving.id), index <= siblings.count,
+                  index != from, index != from + 1 else { return nil }
+            let before = index < siblings.count ? siblings[index] : nil
+            return CategoryDrop(source: moving.id, parent: moving.parentID, insertion: (index, before))
+        }
+
+        private func showDropTarget(_ category: UUID?, in tree: NSOutlineView) {
+            if let category {
+                tree.setDropItem(node(.category(category)), dropChildIndex: NSOutlineViewDropOnItemIndex)
+            } else {
+                tree.setDropItem(nil, dropChildIndex: outlineView(tree, numberOfChildrenOfItem: nil))
+            }
+        }
+
         func outlineView(_ tree: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
             guard sidebar.isVisible, lib.isLoaded else { return [] }
-            let category = dropCategory(tree, info)
             let board = info.draggingPasteboard
             let operation: NSDragOperation
             if info.draggingSource as? NSOutlineView === tree {
+                if board.availableType(from: [Self.categoryType]) != nil {
+                    guard let drop = categoryDrop(tree, info, item: item, index: index) else { return [] }
+                    if let insertion = drop.insertion {
+                        tree.setDropItem(drop.parent.map { node(.category($0)) }, dropChildIndex: insertion.index)
+                    } else {
+                        showDropTarget(drop.parent, in: tree)
+                    }
+                    return .move
+                }
                 guard board.availableType(from: [Self.noteType]) != nil else { return [] }
                 operation = .move
             } else {
                 guard !sidebar.importing, board.availableType(from: [.fileURL]) != nil else { return [] }
                 operation = .copy
             }
-            if let category {
-                tree.setDropItem(node(.category(category)), dropChildIndex: NSOutlineViewDropOnItemIndex)
-            } else {
-                tree.setDropItem(nil, dropChildIndex: outlineView(tree, numberOfChildrenOfItem: nil))
-            }
+            showDropTarget(dropCategory(tree, info), in: tree)
             return operation
         }
 
         func outlineView(_ tree: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
             let category = (item as? NoteNode)?.key.categoryID
-            guard sidebar.isVisible, lib.isLoaded, item == nil || category != nil,
-                  dropCategory(tree, info) == category else { return false }
+            guard sidebar.isVisible, lib.isLoaded, item == nil || category != nil else { return false }
             if let category, lib.categoriesByID[category] == nil { return false }
             let board = info.draggingPasteboard
-            if info.draggingSource as? NSOutlineView === tree {
+            let isLocal = info.draggingSource as? NSOutlineView === tree
+            if isLocal, board.availableType(from: [Self.categoryType]) != nil {
+                guard let drop = categoryDrop(tree, info, item: item, index: index), drop.parent == category else { return false }
+                Task { [weak tree] in
+                    if let insertion = drop.insertion {
+                        guard await lib.reorderCategory(drop.source, before: insertion.before, in: drop.parent) else { return }
+                    } else {
+                        guard await lib.moveCategory(drop.source, to: drop.parent) else { return }
+                    }
+                    sidebar.selectedCategory = drop.source
+                    guard let tree else { return }
+                    update(host, tree)
+                    if let parent = drop.parent { reveal(parent, in: tree) }
+                    let row = tree.row(forItem: node(.category(drop.source)))
+                    if row >= 0 {
+                        tree.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                        tree.scrollRowToVisible(row)
+                    }
+                }
+                return true
+            }
+            guard dropCategory(tree, info) == category else { return false }
+            if isLocal {
                 guard let ids = draggedFiles(board) else { return false }
                 if let category { tree.expandItem(node(.category(category))) }
                 Task { if await lib.move(ids, to: category) { sidebar.selectedCategory = category } }

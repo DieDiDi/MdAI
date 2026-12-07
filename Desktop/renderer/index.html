@@ -19,10 +19,27 @@
   </header>
   <aside id="sidebar" aria-label="笔记库">
     <div class="brand"><img src="./icon.png" alt="" width="34" height="34"><strong>MdAI</strong></div>
+    <details id="workspace-menu" name="sidebar-menu">
+      <summary id="workspace-label" title="切换笔记库">
+        <span class="workspace-folder" aria-hidden="true"></span>
+        <span id="workspace-name">旧笔记库</span>
+        <span class="workspace-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="menu">
+        <button id="open-workspace" type="button">创建或打开工作目录</button>
+        <button id="migrate-workspace" type="button">复制旧库到工作目录</button>
+        <button id="refresh-workspace" type="button" hidden>刷新工作目录</button>
+        <button id="reveal-workspace" type="button" hidden>显示工作目录</button>
+        <button id="legacy-workspace" type="button" hidden>返回旧笔记库</button>
+      </div>
+    </details>
     <div class="actions">
-      <button id="new-note" type="button">新建笔记</button>
-      <details id="add-menu">
-        <summary aria-label="添加到笔记库" title="添加到笔记库">＋</summary>
+      <label class="search"><input id="filter" type="search" placeholder="筛选笔记" aria-label="筛选笔记"></label>
+      <button id="new-note" class="sidebar-action" type="button" aria-label="新建 Markdown" title="新建 Markdown">
+        <span class="new-note-symbol" aria-hidden="true"></span>
+      </button>
+      <details id="add-menu" name="sidebar-menu">
+        <summary class="sidebar-action" aria-label="添加到笔记库" title="添加到笔记库">＋</summary>
         <div class="menu">
           <button id="import-files" type="button">添加文件</button>
           <button id="import-folder" type="button">添加文件夹</button>
@@ -30,9 +47,10 @@
         </div>
       </details>
     </div>
-    <label class="search"><input id="filter" type="search" placeholder="筛选笔记" aria-label="筛选笔记"></label>
     <nav id="library" aria-label="文件和分类"></nav>
     <div id="note-context-menu" class="menu sidebar-context-menu" popover aria-label="文件操作" role="group">
+      <button id="context-rename-note" type="button" hidden>改名</button>
+      <button id="context-delete-note" type="button" hidden>删除库内文件</button>
       <button id="context-remove-note" type="button">从笔记库移除</button>
       <button id="context-reveal-note" type="button">在文件夹中显示</button>
     </div>
@@ -69,6 +87,8 @@
         <div class="menu note-menu">
           <button id="move-note" type="button">移动到分类</button>
           <button id="reveal-note" type="button">显示原文件</button>
+          <button id="rename-note" type="button" hidden>改名</button>
+          <button id="delete-note" type="button" hidden>删除库内文件</button>
           <button id="remove-note" type="button">移除文件入口</button>
         </div>
       </details>
@@ -115,6 +135,14 @@
       <label for="move-target">目标分类</label>
       <select id="move-target"></select>
       <div class="dialog-actions"><button value="cancel">取消</button><button value="save" class="primary">移动</button></div>
+    </form>
+  </dialog>
+  <dialog id="note-name-dialog" aria-labelledby="note-name-title">
+    <form method="dialog">
+      <h2 id="note-name-title"></h2>
+      <label for="note-name">文件名</label>
+      <input id="note-name" type="text" required autofocus>
+      <div class="dialog-actions"><button value="cancel" formnovalidate>取消</button><button value="save" class="primary">确认</button></div>
     </form>
   </dialog>
   <dialog id="confirm-dialog">

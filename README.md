@@ -1,17 +1,28 @@
-# MdAI
+# MdAI 2.0
 
-MdAI 是一款本地 Markdown 笔记应用。把已有文件或文件夹加入笔记库，用分类和标签页组织笔记。支持源码、预览和并排编辑，保存时写回原文件。
+MdAI 是一款本地 Markdown 笔记应用。用分类和标签页组织笔记，在源码、预览和并排编辑之间切换。2.0 新增可随文件夹一起迁移的工作目录。
+
+[下载 macOS 和 Windows 安装包](https://github.com/DieDiDi/MdAI/releases/latest)
 
 | 平台 | 支持范围 | 构建产物 |
 | --- | --- | --- |
 | macOS | macOS 14 及以上，Apple Silicon 或 Intel。原生窗口、笔记管理、脚本和 Agent 插件。 | `build/MdAI.app`、`build/MdAI-macOS-<arch>.zip` |
 | Windows | Windows x64。Markdown 导入、分类、搜索、标签页、源码与预览、编辑模式，以及内置的「笔记 Agent」和「笔记脚本」插件。 | `build/MdAI-Windows-x64-<version>.zip`、`build/windows-installer/MdAI-Windows-x64-<version>-Setup.exe` |
 
-Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。两个平台可打开同一批 Markdown 文件，分类和文件入口目前分别保存在本机索引中。
+Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。旧笔记库的分类和文件入口保存在各平台的本机索引中。
 
 打开笔记后，点工具栏的「编辑模式」进入预览和源码工作台。退出时会恢复当前标签先前的视图。笔记分类旁的 `N` 图标打开「笔记 Agent」，`{}` 图标打开「笔记脚本」，两个面板可以同时打开。笔记脚本支持搜索、按分类浏览和收藏。选择工作目录后，也可以直接创建 Markdown 文件。脚本用法见[笔记脚本说明](Plugins/NotesScripts/scripts/README.md)。
 
 笔记 Agent 使用本机已配置的 CLI，在插件设置中选择。使用 ChatGPT 登录时，先在终端执行 `codex login`。如果插件提示缺少 Codex ACP 桥接，点「安装到插件私有目录」。插件会用随 Node.js 提供的 npm 安装界面标出的版本，重新检测并加载模型列表。
+
+## 使用工作目录
+
+1. 点侧栏顶部显示目录名称的文件夹菜单，选择「创建或打开工作目录」。选择一个已有文件夹，或在选择窗口里新建文件夹。
+2. 拖入笔记或用「添加文件」「添加文件夹」导入，MdAI 会在工作目录中生成副本。同名导入会加序号。编辑和改名直接作用于副本。
+3. 点侧栏 `＋` 左边的文档图标新建 Markdown。在笔记菜单用「删除库内文件」将文件移入系统回收站。用「从分类移除」只解除分类归属，文件可继续从库里打开。
+4. 换电脑时，先退出 MdAI，再复制整个工作目录，包括隐藏的 `.mdai` 文件夹。在另一台电脑上用「创建或打开工作目录」选中该目录，文件和分类会一起恢复。单篇导入只复制所选文件，本地配图需要随文件保留原来的相对路径。
+
+在侧栏菜单选择「复制旧库到工作目录」即可迁入已有笔记及分类层级、顺序和外观。找不到的文件可以在旧库里修正位置后再次复制。用「返回旧笔记库」可以继续从原有入口使用原文件。
 
 ## 从源码构建
 

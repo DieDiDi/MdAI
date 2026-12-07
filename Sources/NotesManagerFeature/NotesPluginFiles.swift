@@ -15,10 +15,12 @@ final class NotesPluginFiles {
     }
 
     var directory: URL? {
-        defaults.string(forKey: directoryKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let workspace = NotesLibrary.shared.workspace { return workspace }
+        return defaults.string(forKey: directoryKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
     func chooseDirectory() async throws -> URL? {
+        if let workspace = NotesLibrary.shared.workspace { return workspace }
         guard !choosingDirectory else { throw NotesPluginFileError("工作目录选择窗口已打开。") }
         choosingDirectory = true
         defer { choosingDirectory = false }

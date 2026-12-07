@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { root, stageDesktop } from './stage_desktop.mjs';
 import { testRelease } from '../Desktop/test/release-debugger.mjs';
+import workspaceFlows from '../Desktop/test/workspace-flow.cjs';
 import { codexBridgeEnvironment, exerciseCodexBridge } from '../Desktop/test/codex-bridge.mjs';
 
 function configureWorkspaceFixture(environment, scratch) {
@@ -53,6 +54,34 @@ try {
   else configureWorkspaceFixture(environment, scratch);
   if (release) {
     await testRelease(executable, scratch, environment, codexBridge ? { exercise: exerciseCodexBridge, checkAgentFixture: false } : undefined);
+    if (!codexBridge) {
+      const fixture = path.join(scratch, 'portable-flow');
+      const workspace = path.join(fixture, 'Workspace');
+      const profile = path.join(fixture, 'profile');
+      fs.mkdirSync(workspace, { recursive: true });
+      fs.mkdirSync(profile);
+      fs.writeFileSync(path.join(profile, 'workspace.json'), JSON.stringify(workspace));
+      await testRelease(executable, fixture, environment, {
+        exercise: workspaceFlows.exerciseDirectory, checkAgentFixture: false,
+      });
+      const copied = path.join(fixture, 'MovedWorkspace');
+      const fresh = path.join(scratch, 'fresh-flow');
+      fs.cpSync(workspace, copied, { recursive: true });
+      fs.mkdirSync(path.join(fresh, 'profile'), { recursive: true });
+      fs.writeFileSync(path.join(fresh, 'profile', 'workspace.json'), JSON.stringify(copied));
+      await testRelease(executable, fresh, environment, {
+        checkAgentFixture: false,
+        exercise: async ({ shell }) => {
+          const state = await shell("window.workspace.command('snapshot')");
+          const note = state.notes.find(note => note.name === '周会.md');
+          if (!note || path.dirname(note.path) !== copied ||
+              state.categories.find(item => item.id === note.categoryId)?.name !== '资料') {
+            throw new Error('The copied directory did not restore the edited note and its category.');
+          }
+          await shell(`window.workspace.command('open-note', ${JSON.stringify(note.id)})`);
+        },
+      });
+    }
   } else {
     execFileSync(executable, [`--user-data-dir=${path.join(scratch, 'profile')}`], {
       stdio: 'inherit', timeout: 120_000, env: environment,

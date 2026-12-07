@@ -59,7 +59,7 @@ try {
   });
   await finished(archiveOutput, { cleanup: true });
   execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Set :CFBundleIdentifier com.vibecoding.projectmanage.MdAI.NotesRuntime', path.join(app, 'Contents/Info.plist')]);
-  execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Add :LSUIElement bool true', path.join(app, 'Contents/Info.plist')]);
+  execFileSync('plutil', ['-replace', 'LSUIElement', '-bool', 'YES', path.join(app, 'Contents/Info.plist')]);
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
   fs.mkdirSync(path.dirname(output), { recursive: true });
   fs.rmSync(output, { recursive: true, force: true });

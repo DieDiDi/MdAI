@@ -98,6 +98,144 @@ struct NotesLibraryTests {
         #expect(restored.fileChildren[nil]?.count == 1)
     }
 
+    @Test func movesCategoryIntoAndOutOfNestedParentsKeepingItsSubtree() async throws {
+        let root = try temporaryImportDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dataURL = root.appendingPathComponent("notes.json")
+        let file = root.appendingPathComponent("分支里的笔记.md")
+        try "# 原始内容".write(to: file, atomically: true, encoding: .utf8)
+        let library = NotesLibrary(fileURL: dataURL)
+        await library.load()
+        let original = try #require(await library.saveCategory(id: nil, parentID: nil, name: "原分类", icon: "folder", colorHex: nil))
+        let branch = try #require(await library.saveCategory(id: nil, parentID: original, name: "待移动", icon: "star", colorHex: "blue"))
+        let child = try #require(await library.saveCategory(id: nil, parentID: branch, name: "下级", icon: "folder", colorHex: nil))
+        let destination = try #require(await library.saveCategory(id: nil, parentID: nil, name: "目标", icon: "folder", colorHex: nil))
+        let nested = try #require(await library.saveCategory(id: nil, parentID: destination, name: "嵌套目标", icon: "folder", colorHex: nil))
+        let sibling = try #require(await library.saveCategory(id: nil, parentID: nested, name: "已有分类", icon: "folder", colorHex: nil))
+        _ = await library.importEntries([file], to: child)
+        let note = try #require(library.files.first)
+        let initial = try #require(library.categoriesByID[branch])
+
+        #expect(library.canMoveCategory(branch, to: nested))
+        #expect(await library.moveCategory(branch, to: nested))
+        #expect(library.categoryChildren[nested] == [sibling, branch])
+        #expect(library.categoryChildren[original, default: []].isEmpty)
+
+        let restored = NotesLibrary(fileURL: dataURL)
+        await restored.load()
+        #expect(restored.categoryChildren[nested] == [sibling, branch])
+        #expect(restored.categoriesByID[child]?.parentID == branch)
+        #expect(restored.filesByID[note.id] == note)
+        #expect(await restored.moveCategory(branch, to: destination))
+        #expect(restored.categoryChildren[destination] == [nested, branch])
+        #expect(await restored.moveCategory(branch, to: nil))
+        #expect(restored.categoryChildren[nil] == [original, destination, branch])
+
+        let reopened = NotesLibrary(fileURL: dataURL)
+        await reopened.load()
+        let moved = try #require(reopened.categoriesByID[branch])
+        #expect(moved.parentID == nil)
+        #expect(moved.icon == initial.icon)
+        #expect(moved.colorHex == initial.colorHex)
+        #expect(moved.createdAt == initial.createdAt)
+        #expect(reopened.categoryChildren[branch] == [child])
+        #expect(reopened.filesByID[note.id] == note)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "# 原始内容")
+    }
+
+    @Test func rejectsInvalidCategoryMovesWithoutPublishingChanges() async throws {
+        let root = try temporaryImportDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dataURL = root.appendingPathComponent("notes.json")
+        let library = NotesLibrary(fileURL: dataURL)
+        await library.load()
+        let source = try #require(await library.saveCategory(id: nil, parentID: nil, name: "Café", icon: "folder", colorHex: nil))
+        let child = try #require(await library.saveCategory(id: nil, parentID: source, name: "子", icon: "folder", colorHex: nil))
+        let descendant = try #require(await library.saveCategory(id: nil, parentID: child, name: "孙", icon: "folder", colorHex: nil))
+        let destination = try #require(await library.saveCategory(id: nil, parentID: nil, name: "目标", icon: "folder", colorHex: nil))
+        _ = try #require(await library.saveCategory(id: nil, parentID: destination, name: "Cafe\u{301}", icon: "folder", colorHex: nil))
+        let revision = library.revision
+        let categories = library.categoriesByID
+
+        #expect(!library.canMoveCategory(source, to: nil))
+        #expect(!(await library.moveCategory(source, to: nil)))
+        #expect(library.error == nil)
+        for target in [source, descendant, destination, UUID()] {
+            #expect(!library.canMoveCategory(source, to: target))
+            #expect(!(await library.moveCategory(source, to: target)))
+            #expect(library.error != nil)
+        }
+        #expect(!(await library.moveCategory(UUID(), to: nil)))
+        #expect(library.revision == revision)
+        #expect(library.categoriesByID == categories)
+
+        let restored = NotesLibrary(fileURL: dataURL)
+        await restored.load()
+        #expect(restored.categoriesByID == categories)
+    }
+
+    @Test func storesExpandedCategoriesForReopeningTheSameLibrary() async throws {
+        let root = try temporaryImportDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dataURL = root.appendingPathComponent("notes.json")
+        let library = NotesLibrary(fileURL: dataURL)
+        #expect(library.loadExpandedCategories().isEmpty)
+        await library.load()
+        let parent = try #require(await library.saveCategory(id: nil, parentID: nil, name: "父类", icon: "folder", colorHex: nil))
+        let child = try #require(await library.saveCategory(id: nil, parentID: parent, name: "子类", icon: "folder", colorHex: nil))
+        library.saveExpandedCategories([parent, child])
+        let restored = NotesLibrary(fileURL: dataURL)
+        #expect(restored.loadExpandedCategories() == [parent, child])
+
+        restored.saveExpandedCategories([child])
+        let reopened = NotesLibrary(fileURL: dataURL)
+        #expect(reopened.loadExpandedCategories() == [child])
+        #expect(NotesLibrary(fileURL: root.appendingPathComponent("other.json")).loadExpandedCategories().isEmpty)
+    }
+
+    @Test func reordersRootAndNestedSiblingsAndPreservesTheirContents() async throws {
+        let root = try temporaryImportDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dataURL = root.appendingPathComponent("notes.json")
+        let first = NoteCategory(name: "首个", sortOrder: 10)
+        let second = NoteCategory(name: "第二个", sortOrder: 20)
+        let third = NoteCategory(name: "第三个", sortOrder: 30)
+        let childA = NoteCategory(name: "子类甲", parentID: second.id)
+        let childB = NoteCategory(name: "子类乙", parentID: second.id)
+        let noteURL = root.appendingPathComponent("笔记.md")
+        try "# 内容".write(to: noteURL, atomically: true, encoding: .utf8)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(NotesLibraryData(files: [NoteItem(fileURL: noteURL, categoryID: childA.id)],
+                                           categories: [first, second, third, childA, childB])).write(to: dataURL)
+        let library = NotesLibrary(fileURL: dataURL)
+        await library.load()
+        let oldChildren = try #require(library.categoryChildren[second.id])
+        library.saveExpandedCategories([second.id, childA.id])
+        let note = try #require(library.files.first)
+
+        #expect(await library.reorderCategory(third.id, before: first.id, in: nil))
+        #expect(library.categoryChildren[nil] == [third.id, first.id, second.id])
+        #expect(await library.reorderCategory(third.id, before: nil, in: nil))
+        #expect(library.categoryChildren[nil] == [first.id, second.id, third.id])
+        #expect(await library.reorderCategory(oldChildren[1], before: oldChildren[0], in: second.id))
+        #expect(library.categoryChildren[second.id] == [oldChildren[1], oldChildren[0]])
+        let revision = library.revision
+        #expect(!(await library.reorderCategory(oldChildren[1], before: oldChildren[0], in: second.id)))
+        #expect(!(await library.reorderCategory(first.id, before: first.id, in: nil)))
+        #expect(!(await library.reorderCategory(first.id, before: childA.id, in: nil)))
+        #expect(!(await library.reorderCategory(childA.id, before: first.id, in: nil)))
+        #expect(library.revision == revision)
+
+        let reopened = NotesLibrary(fileURL: dataURL)
+        await reopened.load()
+        #expect(reopened.categoryChildren[nil] == [first.id, second.id, third.id])
+        #expect(reopened.categoryChildren[second.id] == [oldChildren[1], oldChildren[0]])
+        #expect(reopened.loadExpandedCategories() == [second.id, childA.id])
+        #expect(reopened.filesByID[note.id] == note)
+        #expect(try String(contentsOf: noteURL, encoding: .utf8) == "# 内容")
+    }
+
     @Test func symbolicLinksDeduplicateAndRelocationCannotMergeEntries() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

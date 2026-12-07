@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { readFile, realpath, writeFile } = require('node:fs/promises');
+const { access, readFile, realpath, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
@@ -249,4 +249,59 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   console.log('Switching tabs, restoring the view, script-based creation, duplicate protection, and independent panel hiding verified.');
 }
 
-module.exports = { exerciseWorkspace, isPluginPage, until };
+async function exerciseDirectory({ directory, shell, editor, pluginPage }) {
+  const root = await realpath(path.join(directory, 'Workspace'));
+  const original = path.join(directory, '会议.md');
+  await writeFile(original, '# 原件\n');
+  const command = (...args) => shell(`window.workspace.command(...${JSON.stringify(args)})`);
+  const press = selector => shell(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const respondWithName = async (selector, name) => {
+    await press(selector);
+    await until('The file name dialog did not open', () => shell("document.querySelector('#note-name-dialog').open"));
+    await shell(`document.querySelector('#note-name').value = ${JSON.stringify(name)}`);
+    await press('#note-name-dialog [value="save"]');
+  };
+
+  assert.equal((await command('snapshot')).workspace, root);
+  await respondWithName('#new-note', '新建');
+  await until('The new note did not open', async () => (await command('snapshot')).tabs[0]?.name === '新建.md');
+  const category = (await command('save-category', { parentId: null, name: '资料' })).categories[0];
+  const state = await command('drop-files', [original], category.id);
+  await shell(`update(${JSON.stringify(state)})`);
+  await press('.library-row[title$="会议.md"]');
+  await until('The imported copy did not open', async () => {
+    const snapshot = await command('snapshot');
+    return snapshot.notes.some(note => note.name === '会议.md' && note.id === snapshot.activeId);
+  });
+  await press('#edit-mode');
+  await until('The workspace copy did not enter edit mode', () => shell("document.querySelector('#edit-mode').getAttribute('aria-pressed') === 'true'"));
+  await editor("window.ctx.editor.getEditor().getModel().setValue('# 库内编辑\\n')");
+  await press('#save-note');
+  await until('The editor did not save the copy', async () => (await readFile(path.join(root, '会议.md'), 'utf8')).includes('库内编辑'));
+  await respondWithName('#rename-note', '周会');
+  await until('Rename did not update the active document', async () => {
+    const snapshot = await command('snapshot');
+    return snapshot.tabs.some(tab => tab.id === snapshot.activeId && tab.name === '周会.md');
+  });
+  assert.match(await readFile(path.join(root, '周会.md'), 'utf8'), /库内编辑/);
+  assert.equal(await readFile(original, 'utf8'), '# 原件\n');
+
+  await press('#plugin-notes-scripts');
+  const scripts = await pluginPage('notes-scripts');
+  await until('The scripts plugin did not load', () => scripts("Boolean(window.webkit?.messageHandlers?.notesPlugin)"));
+  assert.equal((await pluginBridge(scripts, 'getSettings')).directory, root);
+  await pluginBridge(scripts, 'createNote', { title: '脚本新建' });
+  assert.match(await readFile(path.join(root, '脚本新建.md'), 'utf8'), /脚本新建/);
+  await press('#delete-note');
+  await until('Delete confirmation did not open', () => shell("document.querySelector('#confirm-dialog').open"));
+  await press('#confirm-dialog [value="save"]');
+  await until('The app did not trash the file', async () => {
+    const snapshot = await command('snapshot');
+    return !snapshot.notes.some(note => note.name === '脚本新建.md');
+  });
+  await assert.rejects(access(path.join(root, '脚本新建.md')), { code: 'ENOENT' });
+  assert.equal(await readFile(original, 'utf8'), '# 原件\n');
+  console.log('Workspace creation, copy import, editor save, rename, plugin creation and system trash verified.');
+}
+
+module.exports = { exerciseWorkspace, exerciseDirectory, isPluginPage, until };

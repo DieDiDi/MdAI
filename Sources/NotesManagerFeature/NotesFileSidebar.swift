@@ -13,6 +13,9 @@ struct NotesFileSidebar: View {
     let onOpen: (URL) -> Void
     let onAdd: (UUID?, Bool) -> Void
     let onDrop: ([URL], UUID?) -> Bool
+    let onWorkspace: (WorkspaceAction) -> Void
+    let onFileAction: (WorkspaceFileAction) -> Void
+    @AppStorage("notes.categorySameLevelOnly") private var categorySameLevelOnly = false
     @State private var editing: Edit?
 
     private struct Edit: Identifiable {
@@ -21,24 +24,58 @@ struct NotesFileSidebar: View {
         var parent: NoteCategory?
     }
 
+    private var canEditLibrary: Bool { library.isLoaded && !importing }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("笔记分类").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+                Spacer(minLength: 64)
+                workspaceMenu
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+
+            Divider().padding(.horizontal, 12)
+
+            HStack(spacing: 4) {
+                Toggle("仅同级排序", isOn: $categorySameLevelOnly)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .help("打开后，拖动分类只能调整同级顺序")
                 Spacer()
+                Button { onFileAction(.create) } label: {
+                    Image(systemName: "doc.badge.plus")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canEditLibrary || library.workspace == nil)
+                .accessibilityLabel("新建 Markdown")
+                .help("新建 Markdown")
                 Menu {
+                    if library.workspace != nil { Button("新建笔记…") { onFileAction(.create) } }
                     Button("添加文件…") { onAdd(selectedCategory, false) }
                     Button("添加文件夹…") { onAdd(selectedCategory, true) }
                     Button("新建分类…") { editing = Edit() }
-                } label: { Image(systemName: "plus").font(.system(size: 14, weight: .medium)) }
-                .menuStyle(.borderlessButton).fixedSize()
-                .controlSize(.regular)
-                .disabled(importing || !library.isLoaded)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 22, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(!canEditLibrary)
+                .accessibilityLabel("添加")
                 .help("添加文件、文件夹或分类")
             }
             .padding(.horizontal, 12)
-            .frame(height: 44)
-            NotesOutline(sidebar: self)
+            .frame(height: 33)
+
+            NotesOutline(sidebar: self, categorySameLevelOnly: categorySameLevelOnly)
             if importing || importFeedback != nil {
                 Divider()
                 HStack(spacing: 7) {
@@ -65,6 +102,36 @@ struct NotesFileSidebar: View {
         }
     }
 
+    private var workspaceMenu: some View {
+        let name = library.workspace?.lastPathComponent ?? "旧笔记库"
+        return Menu {
+            Button("创建或打开工作目录…") { onWorkspace(.open) }
+            Button("复制旧库到工作目录…") { onWorkspace(.migrate) }
+            if library.workspace != nil {
+                Button("刷新工作目录") { onWorkspace(.refresh) }
+                Button("返回旧笔记库") { onWorkspace(.legacy) }
+            }
+        } label: {
+            Label {
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } icon: {
+                Image(systemName: "folder")
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .controlSize(.small)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 4)
+        .frame(height: 24)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+        .disabled(!canEditLibrary)
+        .accessibilityLabel("工作目录，\(name)")
+        .help(library.workspace?.path ?? "打开工作目录或切换旧笔记库")
+    }
+
     func menu(file: NoteItem? = nil, category: NoteCategory? = nil, batch: Bool = false,
               onRemove: @escaping () -> Void = {}) -> NSMenu {
         let menu = NSMenu()
@@ -77,9 +144,15 @@ struct NotesFileSidebar: View {
         }
         menu.autoenablesItems = false
         if batch {
-            add("移除所选项目…", onRemove)
+            add(library.workspace == nil ? "移除所选项目…" : "移除分类或分类入口…", onRemove)
         } else if let file {
             add("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([file.fileURL]) }
+            if library.workspace != nil {
+                add("改名…") { onFileAction(.rename(file)) }
+                add("删除库内文件…") { onFileAction(.trash(file)) }
+                if file.categoryID != nil { add("从分类移除…", onRemove) }
+                return menu
+            }
             add("重新定位文件…") {
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = false
@@ -120,6 +193,7 @@ struct NotesFileSidebar: View {
         var summary: [String] = []
         if !confirmed.categories.isEmpty { summary.append("\(confirmed.categories.count) 个分类") }
         if !confirmed.files.isEmpty { summary.append("\(confirmed.files.count) 个笔记入口") }
+        if library.workspace != nil { alert.messageText = "移除分类或分类入口？" }
         alert.informativeText = "将移除\(summary.joined(separator: "和"))。磁盘上的原文件会保留。"
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: confirmed.categories.isEmpty ? "移除" : "删除").keyEquivalent = ""
@@ -143,4 +217,14 @@ struct NotesFileSidebar: View {
 private final class NotesMenuItem: NSMenuItem {
     var handler: (() -> Void)?
     @objc func run() { handler?() }
+}
+
+enum WorkspaceAction {
+    case open, migrate, refresh, legacy
+}
+
+enum WorkspaceFileAction {
+    case create
+    case rename(NoteItem)
+    case trash(NoteItem)
 }

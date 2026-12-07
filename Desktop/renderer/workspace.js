@@ -112,7 +112,11 @@ function categoryRow(category, indentHasContent) {
 
   item.draggable = true;
   if (category.color && categoryColors.has(category.color)) item.dataset.categoryColor = category.color;
-  const glyph = categoryIcons.get(category.icon)?.[1];
+  if (/^#[0-9a-f]{6}$/i.test(category.color)) item.style.setProperty('--category-color', category.color);
+  const symbolAliases = { 'book.closed': 'book', 'checkmark': 'check', 'sparkles': 'spark',
+    'pencil': 'pen', 'music.note': 'music', 'diamond.fill': 'diamond', 'chevron.left.forwardslash.chevron.right': 'code' };
+  const glyph = categoryIcons.get(symbolAliases[category.icon] ?? category.icon)?.[1] ||
+    (category.icon ? '▸' : '');
   if (glyph) {
     const symbol = document.createElement('span');
     symbol.className = 'category-symbol';
@@ -166,6 +170,9 @@ function showSidebarMenu(event, menu, id) {
   item.focus({ preventScroll: true });
   menu.showPopover();
 
+  if (menu === noteContextMenu) $('context-remove-note').hidden = Boolean(state.workspace) &&
+    state.notes.find(note => note.id === id)?.categoryId == null;
+
   const { width, height } = menu.getBoundingClientRect();
   const sidebarBounds = sidebar.getBoundingClientRect();
   const { left, bottom } = item.getBoundingClientRect();
@@ -175,7 +182,7 @@ function showSidebarMenu(event, menu, id) {
   // The editor and plugins render in separate views. Keep the menu inside the library sidebar.
   menu.style.left = `${Math.max(sidebarBounds.left + 4, Math.min(x, sidebarBounds.right - width - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, innerHeight - height - 4))}px`;
-  menu.querySelector('button').focus({ preventScroll: true });
+  menu.querySelector('button:not([hidden])').focus({ preventScroll: true });
 }
 
 function renderLibrary() {
@@ -210,6 +217,16 @@ function renderLibrary() {
 
 function render() {
   renderLibrary();
+  const workspace = state.workspace;
+  $('workspace-name').textContent = workspace?.split(/[/\\]/).filter(Boolean).at(-1) ?? '旧笔记库';
+  $('workspace-label').title = workspace ?? '切换笔记库';
+  for (const id of ['refresh-workspace', 'reveal-workspace', 'legacy-workspace', 'rename-note',
+    'delete-note', 'context-rename-note', 'context-delete-note']) $(id).hidden = !workspace;
+  for (const id of ['remove-note', 'context-remove-note']) {
+    $(id).textContent = workspace ? '从分类移除' : '移除文件入口';
+  }
+  $('reveal-note').textContent = workspace ? '显示库内文件' : '显示原文件';
+  $('remove-note').hidden = Boolean(workspace) && state.notes.find(note => note.id === state.activeId)?.categoryId == null;
   const active = state.tabs.find(tab => tab.id === state.activeId);
   const tabs = state.tabs.map(note => {
     const element = document.createElement('div');
@@ -311,15 +328,24 @@ async function editCategory({ id, parentId = null, name = '', icon = '', color =
   $('category-appearance').hidden = !id;
   const fields = categoryDialog.querySelector('form').elements;
   if (id) {
-    fields.namedItem('icon').value = categoryIcons.has(icon) ? icon : '';
-    fields.namedItem('color').value = categoryColors.has(color) ? color : '';
+    const portableIcons = { pencil: 'pen', checkmark: 'check', sparkles: 'spark', 'music.note': 'music',
+      'chevron.left.forwardslash.chevron.right': 'code', 'diamond.fill': 'diamond' };
+    const portableColors = { '#E03131': 'red', '#E8590C': 'orange', '#F08C00': 'yellow', '#2F9E44': 'green',
+      '#099268': 'teal', '#1971C2': 'blue', '#6741D9': 'purple', '#C2255C': 'pink', '#343A40': 'slate' };
+    fields.namedItem('icon').value = portableIcons[icon] ?? (categoryIcons.has(icon) ? icon : '');
+    fields.namedItem('color').value = portableColors[color.toUpperCase()] ?? (categoryColors.has(color) ? color : '');
   }
+  const initialIcon = fields.namedItem('icon').value;
+  const initialColor = fields.namedItem('color').value;
   if (await showDialog(categoryDialog)) {
     if (parentId) collapsed.delete(parentId);
     const changes = { id, parentId, name: $('category-name').value };
-    if (id) {
+    if (id && !state.workspace) {
       changes.icon = fields.namedItem('icon').value;
       changes.color = fields.namedItem('color').value;
+    } else if (id) {
+      if (fields.namedItem('icon').value !== initialIcon) changes.icon = fields.namedItem('icon').value;
+      if (fields.namedItem('color').value !== initialColor) changes.color = fields.namedItem('color').value;
     }
     await run('save-category', changes);
   }
@@ -333,7 +359,10 @@ async function confirm(title, message) {
 
 async function removeNote(id) {
   if (busy || !id) return;
-  if (await confirm('移除文件入口', '从笔记库移除此文件入口，磁盘上的原文件会保留。')) await run('remove-note', id);
+  if (await confirm(state.workspace ? '从分类移除' : '移除文件入口',
+    state.workspace ? '文件仍可从工作目录打开。' : '从笔记库移除此文件入口，磁盘上的原文件会保留。')) {
+    await run('remove-note', id);
+  }
 }
 
 function onSidebarMenu(menu, action) {
@@ -362,11 +391,41 @@ if (new URLSearchParams(location.search).get('titlebar') === 'compact') {
     });
   }
   document.body.classList.add('compact-titlebar');
-  sidebar.querySelector('.brand strong').textContent = '笔记库';
   titlebar.hidden = false;
 }
 
-bind('new-note', () => run('new-note', selectedCategory));
+async function noteName(id = null) {
+  if (busy) return;
+  const note = state.notes.find(item => item.id === id);
+  if (id && !note) return;
+  $('note-name-title').textContent = id ? '改名' : '新建笔记';
+  const field = $('note-name');
+  field.value = note ? note.name.replace(/\.[^.]+$/, '') : '未命名';
+  if (await showDialog($('note-name-dialog'))) {
+    if (id) await run('rename-note', id, field.value);
+    else await run('create-workspace-note', field.value, selectedCategory);
+  }
+}
+
+async function deleteNote(id) {
+  const note = state.notes.find(item => item.id === id);
+  if (!note || busy) return;
+  $('confirm-dialog').querySelector('[value="save"]').textContent = '移到回收站';
+  try {
+    if (await confirm('删除库内文件', '「' + note.name + '」将移到系统回收站。')) await run('delete-note', id);
+  } finally {
+    $('confirm-dialog').querySelector('[value="save"]').textContent = '移除';
+  }
+}
+
+for (const id of ['open-workspace', 'migrate-workspace', 'refresh-workspace', 'reveal-workspace', 'legacy-workspace']) {
+  bind(id, () => run(id));
+}
+bind('new-note', () => state.workspace ? noteName() : run('new-note', selectedCategory));
+bind('rename-note', () => noteName(state.activeId));
+bind('delete-note', () => deleteNote(state.activeId));
+bind('context-rename-note', onSidebarMenu(noteContextMenu, noteName));
+bind('context-delete-note', onSidebarMenu(noteContextMenu, deleteNote));
 bind('import-files', () => run('import-files', selectedCategory));
 bind('empty-import', () => run('import-files', selectedCategory));
 bind('import-folder', () => run('import-folder', selectedCategory));

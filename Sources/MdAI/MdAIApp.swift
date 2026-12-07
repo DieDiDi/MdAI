@@ -13,6 +13,7 @@ struct MdAI: App {
         }
         .defaultSize(width: 1240, height: 760)
         .windowStyle(.hiddenTitleBar)
+        .commands { NotesPackageCommands() }
     }
 }
 
