@@ -37,6 +37,7 @@ function unique(directory, name) {
 const importedIcons = {
   pen: 'pencil', check: 'checkmark', spark: 'sparkles', music: 'music.note',
   code: 'chevron.left.forwardslash.chevron.right', diamond: 'diamond.fill',
+  tools: 'wrench.and.screwdriver', briefcase: 'briefcase.fill', flask: 'testtube.2',
 };
 const importedColors = {
   red: '#E03131', orange: '#E8590C', yellow: '#F08C00', green: '#2F9E44',
@@ -70,7 +71,7 @@ function openWorkspace(root) {
 
   function category(id) {
     if (id === null) return null;
-    const result = get('SELECT id, parent AS parentId FROM categories WHERE id=?', id);
+    const result = get('SELECT id, name, parent AS parentId FROM categories WHERE id=?', id);
     if (!result) throw new Error('分类已不存在。');
     return result;
   }
@@ -289,7 +290,8 @@ function openWorkspace(root) {
           run('UPDATE categories SET name=?,name_key=?,icon=coalesce(?,icon),color=coalesce(?,color),updated=? WHERE id=?',
             title, nameKey, icon === undefined ? null : importedIcons[icon] ?? icon,
             color === undefined ? null : importedColors[color] ?? color, time(), id);
-        } else insertCategory(identifier(), parent, title, icon ?? '', color ?? null, siblings(parent).length);
+        } else insertCategory(identifier(), parent, title, importedIcons[icon] ?? icon ?? '',
+          importedColors[color] ?? color ?? null, siblings(parent).length);
       });
     },
     reorderCategory(id, anchor, after) {
@@ -300,6 +302,20 @@ function openWorkspace(root) {
         const order = siblings(parent).filter(peer => peer !== id);
         order.splice(order.indexOf(anchor) + Number(Boolean(after)), 0, id);
         saveOrder(order);
+      });
+    },
+    moveCategory(id, parent) {
+      transaction(() => {
+        const { name, parentId: previousParent } = category(id);
+        if (previousParent === parent) return;
+        for (let ancestor = parent; ancestor !== null; ancestor = category(ancestor).parentId) {
+          if (ancestor === id) throw new Error('不能将分类移到自身或子分类下。');
+        }
+        ensureCategory(name, parent);
+        const order = siblings(parent);
+        run('UPDATE categories SET parent=?,updated=? WHERE id=?', parent, time(), id);
+        saveOrder([...order, id]);
+        saveOrder(siblings(previousParent));
       });
     },
     removeCategory(id) {

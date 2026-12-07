@@ -1,28 +1,30 @@
 const $ = id => document.getElementById(id);
 const sidebar = $('sidebar');
 const filter = $('filter');
+const sameLevelSort = $('same-level-sort');
+const compactTitlebar = new URLSearchParams(location.search).get('titlebar') === 'compact';
 const categoryDialog = $('category-dialog');
 const moveDialog = $('move-dialog');
 const confirmDialog = $('confirm-dialog');
 const noteContextMenu = $('note-context-menu');
 const categoryContextMenu = $('category-context-menu');
+if (compactTitlebar) document.querySelector('[data-mode="split"]').remove();
 const modeButtons = [...document.querySelectorAll('[data-mode]')];
 const pluginButtons = [...document.querySelectorAll('[data-plugin-id]')];
 const categoryDragType = 'application/x-mdai-category';
 const categoryIcons = new Map([
-  ['', ['无图标', '']],
-  ['folder', ['文件夹', '▰']],
-  ['star', ['星标', '★']],
-  ['flag', ['旗帜', '⚑']],
-  ['book', ['书页', '▤']],
-  ['pen', ['写作', '✎']],
-  ['check', ['待办', '✓']],
-  ['spark', ['灵感', '✦']],
-  ['heart', ['爱心', '♥']],
-  ['music', ['音乐', '♪']],
-  ['code', ['代码', '⌘']],
-  ['diamond', ['菱形', '◆']],
+  ['', '无图标'], ['folder', '文件夹'], ['tools', '工具'], ['star', '星标'],
+  ['flag', '旗帜'], ['briefcase', '公文包'], ['pen', '写作'], ['check', '待办'],
+  ['spark', '灵感'], ['heart', '爱心'], ['music', '音乐'], ['code', '代码'],
+  ['book', '书页'], ['diamond', '菱形'], ['flask', '实验'], ['cube', '立方体'],
 ]);
+const portableIcons = new Map(Object.entries({
+  pencil: 'pen', checkmark: 'check', checklist: 'check', 'list.bullet': 'check', sparkles: 'spark',
+  'music.note': 'music', 'chevron.left.forwardslash.chevron.right': 'code', 'diamond.fill': 'diamond',
+  'book.closed': 'book', 'wrench.and.screwdriver': 'tools', 'hammer.fill': 'tools',
+  'testtube.2': 'flask', 'folder.fill': 'folder', 'star.fill': 'star', 'briefcase.fill': 'briefcase',
+  'flag.fill': 'flag', 'heart.fill': 'heart',
+}));
 const categoryColors = new Map([
   ['', '默认颜色'],
   ['red', '红色'],
@@ -35,6 +37,10 @@ const categoryColors = new Map([
   ['pink', '粉色'],
   ['slate', '灰色'],
 ]);
+const portableColors = new Map(Object.entries({
+  '#E03131': 'red', '#E8590C': 'orange', '#F08C00': 'yellow', '#2F9E44': 'green',
+  '#099268': 'teal', '#1971C2': 'blue', '#6741D9': 'purple', '#C2255C': 'pink', '#343A40': 'slate',
+}));
 let state = { categories: [], notes: [], tabs: [], activeId: null };
 let selectedCategory = null;
 let sidebarMenuTarget = null;
@@ -60,6 +66,27 @@ function button(text, action, className) {
   element.textContent = text;
   element.addEventListener('click', action);
   return element;
+}
+
+function iconElement(name) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  const use = document.createElementNS(namespace, 'use');
+  use.setAttribute('href', '#icon-' + name);
+  svg.setAttribute('class', 'ui-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+
+function categoryIcon(icon) {
+  return portableIcons.get(icon) ?? (categoryIcons.has(icon) ? icon : '');
+}
+
+function paintCategorySymbol(element, color) {
+  const preset = portableColors.get(color.toUpperCase());
+  element.dataset.categoryColor = preset ?? color;
+  element.style.setProperty('--category-color', !preset && /^#[0-9a-f]{6}$/i.test(color) ? color : '');
 }
 
 async function run(command, ...args) {
@@ -97,7 +124,7 @@ function row(label, marker, selected, action) {
   return element;
 }
 
-function categoryRow(category, indentHasContent) {
+function categoryRow(category, indentHasContent, noteCount) {
   const id = category?.id ?? null;
   const isCollapsed = collapsed.has(id);
   const item = row(category?.name ?? '未分类', indentHasContent && !isCollapsed ? '▾' : '▸', id === selectedCategory, () => {
@@ -111,18 +138,19 @@ function categoryRow(category, indentHasContent) {
   if (!category) return item;
 
   item.draggable = true;
-  if (category.color && categoryColors.has(category.color)) item.dataset.categoryColor = category.color;
-  if (/^#[0-9a-f]{6}$/i.test(category.color)) item.style.setProperty('--category-color', category.color);
-  const symbolAliases = { 'book.closed': 'book', 'checkmark': 'check', 'sparkles': 'spark',
-    'pencil': 'pen', 'music.note': 'music', 'diamond.fill': 'diamond', 'chevron.left.forwardslash.chevron.right': 'code' };
-  const glyph = categoryIcons.get(symbolAliases[category.icon] ?? category.icon)?.[1] ||
-    (category.icon ? '▸' : '');
-  if (glyph) {
+  paintCategorySymbol(item, category.color ?? '');
+  if (category.icon) {
     const symbol = document.createElement('span');
     symbol.className = 'category-symbol';
-    symbol.textContent = glyph;
-    symbol.setAttribute('aria-hidden', 'true');
+    symbol.append(iconElement(categoryIcon(category.icon) || 'folder'));
     item.insertBefore(symbol, item.querySelector('.label'));
+  }
+  if (compactTitlebar) {
+    const count = document.createElement('span');
+    count.className = 'category-count';
+    count.textContent = String(noteCount);
+    count.setAttribute('aria-hidden', 'true');
+    item.append(count);
   }
   item.addEventListener('contextmenu', event => showSidebarMenu(event, categoryContextMenu, id));
   item.addEventListener('dragstart', event => {
@@ -144,7 +172,8 @@ function categoryRow(category, indentHasContent) {
 }
 
 function noteRow(note) {
-  const item = row(note.name, '▤', note.id === state.activeId, () => run('open-note', note.id));
+  const item = row(note.name, '', note.id === state.activeId, () => run('open-note', note.id));
+  item.querySelector('.marker').append(iconElement('file'));
   item.title = note.path;
   item.draggable = true;
   item.addEventListener('contextmenu', event => showSidebarMenu(event, noteContextMenu, note.id));
@@ -203,7 +232,7 @@ function renderLibrary() {
     const id = category?.id ?? null;
     const childNotes = notes.get(id) ?? [];
     const content = document.createDocumentFragment();
-    content.append(categoryRow(category, Boolean(childNotes.length || children.length)));
+    content.append(categoryRow(category, Boolean(childNotes.length || children.length), childNotes.length));
     if (!collapsed.has(id) && (children.length || childNotes.length)) {
       const nested = document.createElement('div');
       nested.className = 'category-group';
@@ -218,6 +247,7 @@ function renderLibrary() {
 function render() {
   renderLibrary();
   const workspace = state.workspace;
+  sameLevelSort.checked = state.categorySameLevelOnly !== false;
   $('workspace-name').textContent = workspace?.split(/[/\\]/).filter(Boolean).at(-1) ?? '旧笔记库';
   $('workspace-label').title = workspace ?? '切换笔记库';
   for (const id of ['refresh-workspace', 'reveal-workspace', 'legacy-workspace', 'rename-note',
@@ -232,7 +262,10 @@ function render() {
     const element = document.createElement('div');
     element.className = 'tab';
     element.classList.toggle('active', note.id === state.activeId);
-    const open = button(note.name, () => run('open-note', note.id), 'tab-open');
+    const open = button('', () => run('open-note', note.id), 'tab-open');
+    const name = document.createElement('span');
+    name.textContent = note.name;
+    open.append(iconElement('file'), name);
     open.setAttribute('role', 'tab');
     open.setAttribute('aria-selected', String(note.id === state.activeId));
     open.title = note.path;
@@ -258,6 +291,7 @@ function render() {
     mode.disabled = !active || state.editMode || (!state.markdown && mode.dataset.mode !== 'source');
     mode.setAttribute('aria-pressed', String(Boolean(active) && mode.dataset.mode === state.activeMode));
   }
+  document.querySelector('.modes').title = state.editMode ? '退出编辑后可切换预览或源码' : '切换显示方式';
 }
 
 function renderPlugins() {
@@ -300,23 +334,29 @@ async function showDialog(dialog) {
 
 function buildCategoryOptions(container, name, choices) {
   for (const [value, option] of choices) {
-    const [label, glyph] = name === 'icon' ? option : [option, ''];
     const choice = document.createElement('label');
     choice.className = 'category-option';
-    choice.title = label;
+    choice.title = option;
     if (name === 'color') choice.dataset.categoryColor = value;
     const input = document.createElement('input');
     input.type = 'radio';
     input.name = name;
     input.value = value;
-    input.setAttribute('aria-label', label);
+    input.setAttribute('aria-label', option);
     const visual = document.createElement('span');
     visual.className = name === 'icon' ? 'category-symbol' : 'category-swatch';
-    visual.textContent = name === 'icon' ? glyph || '–' : '';
+    if (name === 'icon' && value) visual.append(iconElement(value));
+    if (name === 'icon' && !value) visual.textContent = '无';
     visual.setAttribute('aria-hidden', 'true');
     choice.append(input, visual);
     container.append(choice);
   }
+}
+
+function renderCategoryPreview(icon, color) {
+  $('category-preview-symbol').replaceChildren(...(icon ? [iconElement(categoryIcon(icon) || 'folder')] : []));
+  paintCategorySymbol($('category-preview'), color);
+  $('category-preview-name').textContent = $('category-name').value.trim() || '分类名称';
 }
 
 async function editCategory({ id, parentId = null, name = '', icon = '', color = '' } = {}) {
@@ -325,29 +365,28 @@ async function editCategory({ id, parentId = null, name = '', icon = '', color =
   if (id) dialogTitle = '编辑分类';
   $('category-title').textContent = dialogTitle;
   $('category-name').value = name;
-  $('category-appearance').hidden = !id;
-  const fields = categoryDialog.querySelector('form').elements;
-  if (id) {
-    const portableIcons = { pencil: 'pen', checkmark: 'check', sparkles: 'spark', 'music.note': 'music',
-      'chevron.left.forwardslash.chevron.right': 'code', 'diamond.fill': 'diamond' };
-    const portableColors = { '#E03131': 'red', '#E8590C': 'orange', '#F08C00': 'yellow', '#2F9E44': 'green',
-      '#099268': 'teal', '#1971C2': 'blue', '#6741D9': 'purple', '#C2255C': 'pink', '#343A40': 'slate' };
-    fields.namedItem('icon').value = portableIcons[icon] ?? (categoryIcons.has(icon) ? icon : '');
-    fields.namedItem('color').value = portableColors[color.toUpperCase()] ?? (categoryColors.has(color) ? color : '');
+  $('category-appearance').hidden = false;
+  categoryDialog.querySelector('[value="save"]').textContent = id ? '保存' : '创建';
+  const initial = { icon: categoryIcon(icon) || icon, color: portableColors.get(color.toUpperCase()) ?? color };
+  for (const field of categoryDialog.querySelectorAll('input[type="radio"]')) {
+    field.checked = field.value === initial[field.name];
   }
-  const initialIcon = fields.namedItem('icon').value;
-  const initialColor = fields.namedItem('color').value;
-  if (await showDialog(categoryDialog)) {
-    if (parentId) collapsed.delete(parentId);
-    const changes = { id, parentId, name: $('category-name').value };
-    if (id && !state.workspace) {
-      changes.icon = fields.namedItem('icon').value;
-      changes.color = fields.namedItem('color').value;
-    } else if (id) {
-      if (fields.namedItem('icon').value !== initialIcon) changes.icon = fields.namedItem('icon').value;
-      if (fields.namedItem('color').value !== initialColor) changes.color = fields.namedItem('color').value;
+  const chosen = field => categoryDialog.querySelector('[name="' + field + '"]:checked')?.value ?? initial[field];
+  const preview = () => renderCategoryPreview(chosen('icon'), chosen('color'));
+  preview();
+  categoryDialog.addEventListener('input', preview);
+  try {
+    if (await showDialog(categoryDialog)) {
+      if (parentId) collapsed.delete(parentId);
+      const changes = { id, parentId, name: $('category-name').value };
+      for (const field of ['icon', 'color']) {
+        const value = chosen(field);
+        if (value !== initial[field]) changes[field] = value;
+      }
+      await run('save-category', changes);
     }
-    await run('save-category', changes);
+  } finally {
+    categoryDialog.removeEventListener('input', preview);
   }
 }
 
@@ -381,15 +420,41 @@ function bind(id, handler) {
   });
 }
 
-if (new URLSearchParams(location.search).get('titlebar') === 'compact') {
+function menuAnchor(element) {
+  const { left, top, bottom } = element.getBoundingClientRect();
+  return [Math.round(left), Math.round(element.id === 'manage-plugins' ? top : bottom)];
+}
+
+if (compactTitlebar) {
   const titlebar = $('window-bar');
-  titlebar.append(document.querySelector('.toolbar'));
-  for (const item of titlebar.querySelectorAll('[data-app-menu]')) {
-    item.addEventListener('click', () => {
-      const { left, bottom } = item.getBoundingClientRect();
-      void run('application-menu', item.dataset.appMenu, Math.round(left), Math.round(bottom));
-    });
-  }
+  const drag = document.createElement('div');
+  drag.className = 'window-drag-area';
+  titlebar.append($('tabs'), drag, document.querySelector('.toolbar'));
+  $('window-library').append($('workspace-menu'));
+  document.querySelector('.modes').append(document.querySelector('[data-mode="source"]'));
+  filter.closest('.search').remove();
+  $('category-sorting').hidden = false;
+  $('open-settings').hidden = false;
+  $('manage-plugins').hidden = false;
+  $('right-plugin').querySelector('[data-plugin-action="reveal"]').hidden = false;
+  bind('application-menu', () => run('application-menu', ...menuAnchor($('application-menu'))));
+  bind('manage-plugins', () => run('plugins-menu', ...menuAnchor($('manage-plugins'))));
+  sameLevelSort.addEventListener('change', async () => {
+    await run('category-sort-mode', sameLevelSort.checked);
+    sameLevelSort.checked = state.categorySameLevelOnly !== false;
+  });
+  $('note-menu').querySelector('summary').addEventListener('click', async event => {
+    event.preventDefault();
+    const activeId = state.activeId;
+    const items = [...$('note-menu').querySelectorAll('.menu button:not([hidden])')];
+    try {
+      const id = await window.workspace.noteMenu(
+        items.map(item => ({ id: item.id, label: item.textContent })), ...menuAnchor(event.currentTarget));
+      if (state.activeId === activeId) items.find(item => item.id === id)?.click();
+    } catch (error) {
+      report(error.message, true);
+    }
+  });
   document.body.classList.add('compact-titlebar');
   titlebar.hidden = false;
 }
@@ -440,9 +505,10 @@ for (const button of pluginButtons) {
   });
 }
 for (const button of document.querySelectorAll('[data-plugin-action]')) {
+  const commands = { reload: 'reload-plugin', reveal: 'reveal-plugin', hide: 'toggle-plugin' };
   button.addEventListener('click', () => {
     const id = button.closest('.plugin-pane').dataset.id;
-    if (id) void run(button.dataset.pluginAction === 'reload' ? 'reload-plugin' : 'toggle-plugin', id);
+    if (id) void run(commands[button.dataset.pluginAction], id);
   });
 }
 bind('add-category', () => editCategory());
@@ -488,10 +554,22 @@ function clearCategoryDrop() {
 function categoryDropAt(event) {
   if (!draggedCategory || busy) return null;
   const row = event.target.closest('[data-category]');
-  const category = state.categories.find(item => item.id === row?.dataset.category);
-  if (!category || category.id === draggedCategory.id || category.parentId !== draggedCategory.parentId) return null;
+  if (!row) return null;
+  const id = row.dataset.category || null;
+  if (id === draggedCategory.id) return null;
+  const category = state.categories.find(item => item.id === id);
+  const sameLevel = category?.parentId === draggedCategory.parentId;
   const { top, height } = row.getBoundingClientRect();
-  return { row, id: category.id, after: event.clientY >= top + height / 2 };
+  const hover = (event.clientY - top) / height;
+  const allowMove = compactTitlebar && !sameLevelSort.checked;
+  if (sameLevel && (!allowMove || hover < .25 || hover > .75)) {
+    return { row, id, insertion: hover >= .5 ? 'after' : 'before' };
+  }
+  if (!allowMove || id === draggedCategory.parentId) return null;
+  for (let parent = category; parent; parent = state.categories.find(item => item.id === parent.parentId)) {
+    if (parent.id === draggedCategory.id) return null;
+  }
+  return { row, id, insertion: 'inside' };
 }
 
 sidebar.addEventListener('dragover', event => {
@@ -503,7 +581,7 @@ sidebar.addEventListener('dragover', event => {
     event.dataTransfer.dropEffect = target ? 'move' : 'none';
     if (target) {
       categoryDropRow = target.row;
-      categoryDropRow.dataset.categoryInsert = target.after ? 'after' : 'before';
+      categoryDropRow.dataset.categoryInsert = target.insertion;
     }
     return;
   }
@@ -530,7 +608,14 @@ sidebar.addEventListener('drop', async event => {
     const matchesSource = sourceId === draggedCategory?.id;
     draggedCategory = null;
     clearCategoryDrop();
-    if (target && matchesSource) await run('reorder-category', sourceId, target.id, target.after);
+    if (target && matchesSource) {
+      if (target.insertion === 'inside') {
+        collapsed.delete(target.id);
+        await run('move-category', sourceId, target.id);
+      } else {
+        await run('reorder-category', sourceId, target.id, target.insertion === 'after');
+      }
+    }
     return;
   }
   if (busy) return;

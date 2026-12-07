@@ -7,7 +7,7 @@ MdAI 是一款本地 Markdown 笔记应用。用分类和标签页组织笔记�
 | 平台 | 支持范围 | 构建产物 |
 | --- | --- | --- |
 | macOS | macOS 14 及以上，Apple Silicon 或 Intel。原生窗口、笔记管理、脚本和 Agent 插件。 | `build/MdAI.app`、`build/MdAI-macOS-<arch>.zip` |
-| Windows | Windows x64。Markdown 导入、分类、搜索、标签页、源码与预览、编辑模式，以及内置的「笔记 Agent」和「笔记脚本」插件。 | `build/MdAI-Windows-x64-<version>.zip`、`build/windows-installer/MdAI-Windows-x64-<version>-Setup.exe` |
+| Windows | Windows x64。Markdown 导入、彩色分类图标和拖动排序、顶栏标签页、源码与预览、编辑模式，以及内置的「笔记 Agent」和「笔记脚本」插件。 | `build/MdAI-Windows-x64-<version>.zip`、`build/windows-installer/MdAI-Windows-x64-<version>-Setup.exe` |
 
 Windows 便携包解压后运行 `MdAI/MdAI.exe`，保留同目录的运行环境文件。Windows 的笔记索引和设置位于 `%APPDATA%\MdAI`。macOS 继续使用 `~/Library/Application Support/com.vibecoding.projectmanage.MdAI/`。旧笔记库的分类和文件入口保存在各平台的本机索引中。
 

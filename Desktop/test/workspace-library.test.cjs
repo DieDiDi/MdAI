@@ -75,3 +75,43 @@ test('workspace folder import preserves the directory and category hierarchy', t
     assert.equal(categories.find(category => category.id === nested.parentId).name, 'Source');
   } finally { library.close(); }
 });
+
+test('moving a category preserves its notes and appearance and rejects invalid destinations', t => {
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'mdai-category-move-')));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const root = path.join(directory, 'workspace');
+  mkdirSync(root);
+  for (const open of [() => openLibrary(path.join(directory, 'legacy.sqlite')), () => openWorkspace(root)]) {
+    const library = open();
+    try {
+      const add = (name, parentId, appearance = {}) => {
+        library.saveCategory({ name, parentId, ...appearance });
+        return library.snapshot().categories.find(category => category.name === name && category.parentId === parentId).id;
+      };
+      const project = add('项目', null, { icon: 'tools', color: 'blue' });
+      const drafts = add('草稿', project);
+      const archive = add('归档', null);
+      const previous = add('以前的分类', archive);
+      const note = path.join(library.root ?? directory, '笔记.md');
+      writeFileSync(note, '# 内容');
+      const [noteId] = library.addNotes([note], drafts).ids;
+      assert.throws(() => library.moveCategory(project, drafts), /子分类/);
+      const sameName = add('项目', archive);
+      assert.throws(() => library.moveCategory(project, archive), /同名分类/);
+      library.removeCategory(sameName);
+      library.moveCategory(project, archive);
+      library.saveCategory({ id: project, name: '当前项目', color: 'teal' });
+      const categories = library.snapshot().categories;
+      const moved = categories.find(category => category.id === project);
+      assert.equal(moved.parentId, archive);
+      assert.equal(moved.icon, library.root ? 'wrench.and.screwdriver' : 'tools');
+      assert.equal(moved.color, library.root ? '#099268' : 'teal');
+      assert.equal(moved.position, categories.find(category => category.id === previous).position + 1);
+      assert.equal(categories.find(category => category.id === drafts).parentId, project);
+      assert.equal(library.note(noteId).categoryId, drafts);
+      library.moveCategory(drafts, null);
+      assert.equal(library.snapshot().categories.find(category => category.id === drafts).parentId, null);
+      assert.equal(library.note(noteId).categoryId, drafts);
+    } finally { library.close(); }
+  }
+});

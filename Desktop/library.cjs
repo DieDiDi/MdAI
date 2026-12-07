@@ -67,7 +67,7 @@ function openLibrary(databasePath) {
     }
   }
 
-  const findCategory = db.prepare('SELECT parentId FROM categories WHERE id = ?');
+  const findCategory = db.prepare('SELECT parentId, name FROM categories WHERE id = ?');
   const orderedSiblings = db.prepare(`
     SELECT category.id
     FROM categories AS category
@@ -81,7 +81,7 @@ function openLibrary(databasePath) {
   `);
   const saveAppearance = db.prepare(`
     INSERT INTO category_options (categoryId, icon, color) VALUES (?, ?, ?)
-    ON CONFLICT (categoryId) DO UPDATE SET icon = excluded.icon, color = excluded.color
+    ON CONFLICT (categoryId) DO UPDATE SET icon = coalesce(?, icon), color = coalesce(?, color)
   `);
 
   function requireCategory(id) {
@@ -140,7 +140,7 @@ function openLibrary(databasePath) {
       const title = name.trim().normalize('NFC');
       if (!title || title.length > 80) throw new Error('分类名称须为 1 到 80 个字符。');
       const hasAppearance = icon !== undefined || color !== undefined;
-      if (hasAppearance && ![icon, color].every(value => typeof value === 'string' && /^[a-z]{0,24}$/.test(value))) {
+      if (![icon, color].every(value => value === undefined || typeof value === 'string' && /^[a-z]{0,24}$/.test(value))) {
         throw new Error('分类的图标或颜色无效。');
       }
       transaction(() => {
@@ -153,7 +153,7 @@ function openLibrary(databasePath) {
         const categoryId = id ?? randomUUID();
         if (editing) db.prepare('UPDATE categories SET name = ? WHERE id = ?').run(title, id);
         else db.prepare('INSERT INTO categories VALUES (?, ?, ?)').run(categoryId, parent, title);
-        if (hasAppearance) saveAppearance.run(categoryId, icon, color);
+        if (hasAppearance) saveAppearance.run(categoryId, icon ?? '', color ?? '', icon ?? null, color ?? null);
       });
     },
     reorderCategory(id, anchorId, after) {
@@ -171,6 +171,22 @@ function openLibrary(databasePath) {
         if (position === oldPosition) return;
         ids.splice(position, 0, id);
         saveOrder(ids);
+      });
+    },
+    moveCategory(id, parentId) {
+      transaction(() => {
+        const { name, parentId: previousParent } = requireCategory(id);
+        if (previousParent === parentId) return;
+        for (let ancestor = parentId; ancestor !== null; ancestor = requireCategory(ancestor).parentId) {
+          if (ancestor === id) throw new Error('不能将分类移到自身或子分类下。');
+        }
+        const order = siblingIds(parentId);
+        if (db.prepare('SELECT id FROM categories WHERE parentId IS ? AND name = ?').get(parentId, name)) {
+          throw new Error('目标位置已有同名分类。');
+        }
+        db.prepare('UPDATE categories SET parentId = ? WHERE id = ?').run(parentId, id);
+        saveOrder([...order, id]);
+        saveOrder(siblingIds(previousParent));
       });
     },
     removeCategory(id) {

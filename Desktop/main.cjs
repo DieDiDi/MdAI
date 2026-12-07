@@ -9,12 +9,11 @@ const { openWorkspace, validName } = require('./workspace-library.cjs');
 const { createPluginEditor } = require('./plugin-editor.cjs');
 const { createPluginHost } = require('./plugin-host.cjs');
 
-const sidebarWidth = 252;
 const compactTitlebar = process.platform === 'win32';
-const railWidth = compactTitlebar ? 44 : 36;
-const titlebarHeight = 40;
-const tabbarHeight = 38;
-const workspaceTop = compactTitlebar ? titlebarHeight + tabbarHeight : 92;
+const sidebarWidth = compactTitlebar ? 224 : 252;
+const railWidth = 36;
+const titlebarHeight = 44;
+const workspaceTop = compactTitlebar ? titlebarHeight : 92;
 const pluginHeaderHeight = 36;
 const minimumPanelWidth = 195;
 const minimumEditorWidth = 340;
@@ -36,6 +35,8 @@ process.argv.push(`--data-dir=${notesData}`);
 let library;
 let legacyLibrary;
 const workspacePreference = path.join(profile, 'workspace.json');
+const categorySortPreference = path.join(profile, 'category-sort.json');
+let categorySameLevelOnly = true;
 let window;
 let editor;
 let editorReady;
@@ -90,7 +91,7 @@ async function startService() {
 }
 
 function snapshot(message = '') {
-  return { ...library.snapshot(), workspace: library.root ?? null, tabs, activeId, activeMode, editMode, markdown,
+  return { ...library.snapshot(), workspace: library.root ?? null, categorySameLevelOnly, tabs, activeId, activeMode, editMode, markdown,
     plugins: pluginHost?.snapshot() ?? [], panelWidths, message };
 }
 
@@ -111,7 +112,8 @@ function layoutWorkspace() {
   const x = sidebarWidth + railWidth;
   const visible = pluginHost?.snapshot().filter(item => item.visible) ?? [];
   const left = visible.find(item => item.slot === 'left')?.preferredWidth ?? 0;
-  const right = visible.find(item => item.slot === 'right')?.preferredWidth ?? 0;
+  const rightPlugin = visible.find(item => item.slot === 'right');
+  const right = compactTitlebar && rightPlugin?.id === 'notes-scripts' ? 236 : rightPlugin?.preferredWidth ?? 0;
   const minimum = visible.length * minimumPanelWidth;
   const extra = Math.max(0, width - x - minimumEditorWidth - minimum);
   const desiredExtra = Math.max(0, left + right - minimum);
@@ -196,7 +198,9 @@ async function applyEditorLayout(note, mode, editing) {
 
 async function setMode(mode) {
   if (!activeId || editMode) return;
-  if (!['source', 'preview', 'split'].includes(mode)) throw new Error('未知的显示方式。');
+  if (mode !== 'source' && mode !== 'preview' && (compactTitlebar || mode !== 'split')) {
+    throw new Error('未知的显示方式。');
+  }
   const nextMode = markdown ? mode : 'source';
   await applyEditorLayout(library.note(activeId), nextMode, false);
   activeMode = nextMode;
@@ -305,17 +309,28 @@ async function registerPluginNote(file) {
   }
 }
 
-function showPluginMenu(id) {
-  const plugin = pluginHost.snapshot().find(item => item.id === id);
-  if (!plugin) throw new Error('插件不存在。');
-  const run = method => () => void serialize(() => pluginHost[method](id)).catch(error => publish(error.message));
-  Menu.buildFromTemplate([
+function pluginMenuItems(plugin) {
+  const run = method => () => void serialize(() => pluginHost[method](plugin.id)).catch(error => publish(error.message));
+  return [
     { label: plugin.visible ? '收起插件' : '打开插件', click: run('toggle') },
     { label: '重新载入', enabled: plugin.status !== 'closed', click: run('reload') },
     { label: '退出插件', enabled: plugin.status !== 'closed', click: run('close') },
     { type: 'separator' },
     { label: '打开插件目录', click: run('reveal') },
-  ]).popup({ window });
+  ];
+}
+
+function showPluginMenu(id) {
+  const plugin = pluginHost.snapshot().find(item => item.id === id);
+  if (!plugin) throw new Error('插件不存在。');
+  Menu.buildFromTemplate(pluginMenuItems(plugin)).popup({ window });
+}
+
+function popupPosition(x, y) {
+  const [width, height] = window.getContentSize();
+  if (!compactTitlebar || !Number.isInteger(x) || !Number.isInteger(y) ||
+      x < 0 || x >= width || y < 0 || y >= height) return null;
+  return { window, x, y };
 }
 
 function isEditorMainFrame(event) {
@@ -331,10 +346,10 @@ async function closeWorkspaceTabs() {
   if (activeId) await closeTab(activeId);
 }
 
-function rememberWorkspace(root) {
-  const pending = workspacePreference + '.tmp';
-  writeFileSync(pending, JSON.stringify(root ?? null));
-  renameSync(pending, workspacePreference);
+function writePreference(file, value) {
+  const pending = file + '.tmp';
+  writeFileSync(pending, JSON.stringify(value));
+  renameSync(pending, file);
 }
 
 async function selectWorkspace(migrate) {
@@ -347,7 +362,7 @@ async function selectWorkspace(migrate) {
   const next = openWorkspace(selection.filePaths[0]);
   try {
     const failures = migrate ? next.migrate(legacyLibrary.snapshot()) : [];
-    rememberWorkspace(next.root);
+    writePreference(workspacePreference, next.root);
     if (library !== legacyLibrary) library.close();
     library = next;
     if (failures.length) return '部分笔记未迁入：' + failures.join('、');
@@ -402,7 +417,7 @@ function installCommands() {
     'legacy-workspace': async () => {
       if (!library.root) return;
       await closeWorkspaceTabs();
-      rememberWorkspace(null);
+      writePreference(workspacePreference, null);
       library.close();
       library = legacyLibrary;
     },
@@ -422,12 +437,15 @@ function installCommands() {
       library.forget(id);
     },
     'open-settings': () => { void openEditorSettings().catch(error => publish(error.message)); },
-    'application-menu': (id, x, y) => {
-      const menu = Menu.getApplicationMenu()?.getMenuItemById(id)?.submenu;
-      const [width, height] = window.getContentSize();
-      if (!compactTitlebar || !menu || !Number.isInteger(x) || !Number.isInteger(y) ||
-          x < 0 || x >= width || y < 0 || y >= height) return;
-      menu.popup({ window, x, y });
+    'application-menu': (x, y) => {
+      const position = popupPosition(x, y);
+      if (position) Menu.getApplicationMenu()?.popup(position);
+    },
+    'plugins-menu': (x, y) => {
+      const position = popupPosition(x, y);
+      if (!position) return;
+      const items = pluginHost.snapshot().map(plugin => ({ label: plugin.name, submenu: pluginMenuItems(plugin) }));
+      if (items.length) Menu.buildFromTemplate(items).popup(position);
     },
     'import-files': async categoryId => {
       const selection = await dialog.showOpenDialog(window, { properties: ['openFile', 'multiSelections'], filters: formats });
@@ -465,11 +483,20 @@ function installCommands() {
     },
     'toggle-plugin': id => pluginHost.toggle(id),
     'reload-plugin': id => pluginHost.reload(id),
+    'reveal-plugin': id => pluginHost.reveal(id),
     'plugin-menu': showPluginMenu,
     'set-mode': setMode,
     'toggle-edit-mode': toggleEditMode,
     'save-category': data => library.saveCategory(data),
+    'category-sort-mode': sameLevelOnly => {
+      if (!compactTitlebar || typeof sameLevelOnly !== 'boolean' || sameLevelOnly === categorySameLevelOnly) return;
+      writePreference(categorySortPreference, sameLevelOnly);
+      categorySameLevelOnly = sameLevelOnly;
+    },
     'reorder-category': (id, anchorId, after) => library.reorderCategory(id, anchorId, after),
+    'move-category': (id, parentId) => {
+      if (compactTitlebar && !categorySameLevelOnly) library.moveCategory(id, parentId);
+    },
     'remove-category': id => library.removeCategory(id),
     'move-note': (id, categoryId) => library.moveNote(id, categoryId),
     'remove-note': async id => {
@@ -478,8 +505,9 @@ function installCommands() {
     },
     'reveal-note': id => shell.showItemInFolder(library.note(id).path),
   };
+  const isWorkspaceFrame = event => event.sender === window?.webContents && event.senderFrame?.url === shellURL;
   ipcMain.handle('workspace:command', (event, command, ...args) => {
-    if (event.sender !== window?.webContents || event.senderFrame?.url !== shellURL || !Object.hasOwn(commands, command)) {
+    if (!isWorkspaceFrame(event) || !Object.hasOwn(commands, command)) {
       throw new Error('无法执行此操作。');
     }
     return serialize(async () => {
@@ -489,6 +517,18 @@ function installCommands() {
         publish();
         throw error;
       }
+    });
+  });
+  ipcMain.handle('workspace:note-menu', (event, items, x, y) => {
+    if (!isWorkspaceFrame(event)) throw new Error('无法打开文件菜单。');
+    const position = popupPosition(x, y);
+    if (!position || !activeId || !Array.isArray(items) || !items.length || items.length > 5 ||
+        !items.every(item => item && typeof item.id === 'string' && typeof item.label === 'string')) return null;
+    return new Promise(resolve => {
+      const menu = Menu.buildFromTemplate(items.map(({ id, label }) => ({
+        label, click: () => resolve(id),
+      })));
+      menu.popup({ ...position, callback: () => resolve(null) });
     });
   });
 }
@@ -511,7 +551,7 @@ function safeEditorNavigation(content) {
 
 function titlebarOverlay() {
   const dark = nativeTheme.shouldUseDarkColors;
-  return { height: titlebarHeight, color: dark ? '#20251f' : '#f7f6f1', symbolColor: dark ? '#eaede5' : '#292d24' };
+  return { height: titlebarHeight, color: dark ? '#222326' : '#f4f5f6', symbolColor: dark ? '#e9e9eb' : '#242629' };
 }
 
 function createWindow() {
@@ -580,6 +620,13 @@ function createWindow() {
 
 async function start() {
   mkdirSync(profile, { recursive: true });
+  if (compactTitlebar) {
+    try {
+      categorySameLevelOnly = JSON.parse(readFileSync(categorySortPreference, 'utf8')) !== false;
+    } catch {
+      // Use the default when no valid preference has been saved.
+    }
+  }
   legacyLibrary = openLibrary(path.join(profile, 'library.sqlite'));
   library = legacyLibrary;
   let workspaceError;

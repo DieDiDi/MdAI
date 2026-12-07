@@ -53,10 +53,18 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
       return {
         visible: !bar.hidden && bar.getBoundingClientRect().height > 0,
         toolbar: Boolean(bar.querySelector('.toolbar')),
-        menus: [...bar.querySelectorAll('[data-app-menu]')].map(button => button.dataset.appMenu),
+        tabs: Boolean(bar.querySelector('#tabs')),
+        applicationMenu: Boolean(bar.querySelector('#application-menu')),
+        workspaceMenu: Boolean(bar.querySelector('#workspace-menu')),
+        filter: Boolean(document.querySelector('#filter')),
+        splitMode: Boolean(bar.querySelector('[data-mode="split"]')),
+        sameLevel: document.querySelector('#same-level-sort').checked,
       };
     })()`);
-    assert.deepEqual(titlebar, { visible: true, toolbar: true, menus: ['file', 'edit'] });
+    assert.deepEqual(titlebar, {
+      visible: true, toolbar: true, tabs: true, applicationMenu: true, workspaceMenu: true,
+      filter: false, splitMode: false, sameLevel: true,
+    });
   }
   assert.equal(await shell('document.querySelector("#toggle-agent") === null'), true);
   await until('The two original plugin icons did not load', () => shell(`['#plugin-notes-agent', '#plugin-notes-scripts'].every(id => !document.querySelector(id).hidden)`));
@@ -89,7 +97,42 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   assert.equal(await shell("document.querySelector('#right-plugin strong').textContent"), '笔记脚本');
 
   let state = await command('save-category', { parentId: null, name: '测试分类' });
-  state = await command('drop-files', [firstFile, secondFile], state.categories[0].id);
+  const categoryId = state.categories[0].id;
+  if (process.platform === 'win32') {
+    state = await command('save-category', { parentId: null, name: '目标分类', icon: 'tools', color: 'yellow' });
+    const targetId = state.categories.find(item => item.name === '目标分类').id;
+    state = await command('save-category', { parentId: categoryId, name: '拖动分类' });
+    const draggedId = state.categories.find(item => item.name === '拖动分类').id;
+    await shell('update(' + JSON.stringify(state) + ')');
+    const drag = (source, target, fraction = 0.5) => shell('(' + ((source, target, fraction) => {
+      const from = document.querySelector('[data-category="' + source + '"]');
+      const to = document.querySelector('[data-category="' + target + '"]');
+      const dataTransfer = new DataTransfer();
+      const { top, height } = to.getBoundingClientRect();
+      const options = { bubbles: true, cancelable: true, dataTransfer, clientY: top + height * fraction };
+      from.dispatchEvent(new DragEvent('dragstart', options));
+      to.dispatchEvent(new DragEvent('dragover', options));
+      const insertion = to.dataset.categoryInsert ?? null;
+      to.dispatchEvent(new DragEvent('drop', options));
+      from.dispatchEvent(new DragEvent('dragend', options));
+      return insertion;
+    }).toString() + ')(...' + JSON.stringify([source, target, fraction]) + ')');
+    assert.equal(await drag(targetId, categoryId, 0.1), 'before');
+    await until('The category did not move before its peer', async () => {
+      const { categories } = await command('snapshot');
+      return categories.find(item => item.id === targetId).position < categories.find(item => item.id === categoryId).position;
+    });
+    assert.equal(await drag(draggedId, targetId), null);
+    assert.equal((await command('snapshot')).categories.find(item => item.id === draggedId).parentId, categoryId);
+    await press('#same-level-sort');
+    await until('The sort switch did not allow changing levels', async () => (await command('snapshot')).categorySameLevelOnly === false);
+    assert.equal(await drag(draggedId, targetId), 'inside');
+    await until('The category did not move into the target', async () =>
+      (await command('snapshot')).categories.find(item => item.id === draggedId).parentId === targetId);
+    await press('#same-level-sort');
+    await until('The sort switch did not restore the limit', async () => (await command('snapshot')).categorySameLevelOnly === true);
+  }
+  state = await command('drop-files', [firstFile, secondFile], categoryId);
   assert.equal(state.notes.length, 2);
   await shell(`update(${JSON.stringify(state)})`);
   const first = state.notes.find(note => note.name === '笔记 A.md');
@@ -101,7 +144,8 @@ async function exerciseWorkspace({ directory, shell, editor, pluginPage, sendInp
   const absolutePath = (root, relative) => editor(`window.ctx.doc.getAbsolutePath(${JSON.stringify({ repo: `__root__${root}`, path: relative })})`);
   assert.equal(await absolutePath('C:\\', '/目录/笔记.md'), 'C:/目录/笔记.md');
   assert.equal(await absolutePath('\\\\', '/server/share/笔记.md'), '//server/share/笔记.md');
-  for (const mode of ['split', 'source', 'preview']) {
+  const viewModes = process.platform === 'win32' ? ['source', 'preview'] : ['split', 'source', 'preview'];
+  for (const mode of viewModes) {
     await press(`[data-mode="${mode}"]`);
     await until(`The ${mode} view did not activate`, () => pressed(`[data-mode="${mode}"]`));
     const view = await editor('({ source: window.ctx.store.state.showEditor, preview: window.ctx.store.state.showView })');
